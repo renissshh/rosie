@@ -146,6 +146,27 @@ def tag_for(version: str) -> str:
     return f"v{major}.{minor}" + (f".{patch}" if patch != "0" else "")
 
 
+DRAFT_MARK = "<!-- draft -->"
+
+
+def walkthrough_problems(version: str, root: Path = ROOT) -> list[str]:
+    """Every sprint release (patch 0) has a finished docs/WALKTHROUGH-vX.Y.md.
+
+    A walkthrough written ahead of its release starts with `<!-- draft -->`; the
+    mark comes out when the release is ready, so a half-written one can't be tagged.
+    Patch releases (v1.0.1) are fixes and need no walkthrough of their own.
+    """
+    if not version.endswith(".0"):
+        return []
+    rel = f"docs/WALKTHROUGH-{tag_for(version)}.md"
+    path = root / rel
+    if not path.is_file():
+        return [f"{rel} is missing"]
+    if DRAFT_MARK in path.read_text(encoding="utf-8"):
+        return [f"{rel} is still a draft (remove `{DRAFT_MARK}` when it's finished)"]
+    return []
+
+
 def unchecked_plan_items(root: Path = ROOT) -> list[str]:
     text = (root / "docs" / "PLAN.md").read_text(encoding="utf-8")
     return [line[len("- [ ] ") :] for line in text.splitlines() if line.startswith("- [ ] ")]
@@ -163,6 +184,7 @@ def check(root: Path = ROOT) -> list[str]:
     version = distinct.pop()
     if not changelog_has(version, root):
         problems.append(f"CHANGELOG.md has no `## {tag_for(version)}` section")
+    problems += walkthrough_problems(version, root)
     problems += broken_links(root)
     if version.startswith("1.0."):
         problems += [f"docs/PLAN.md not done: {item}" for item in unchecked_plan_items(root)]

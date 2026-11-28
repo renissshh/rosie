@@ -22,6 +22,8 @@ def copy_repo_bits(tmp_path: Path) -> Path:
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / rel, target)
+    for walkthrough in (ROOT / "docs").glob("WALKTHROUGH-*.md"):  # names only: no links
+        (tmp_path / "docs" / walkthrough.name).write_text("# walkthrough\n", encoding="utf-8")
     return tmp_path
 
 
@@ -112,10 +114,37 @@ def test_v1_needs_the_whole_plan_done(tmp_path: Path) -> None:
     root = copy_repo_bits(tmp_path)
     (root / "docs" / "PLAN.md").write_text("- [x] one\n- [ ] two\n", encoding="utf-8")
     (root / "CHANGELOG.md").write_text("## v1.0 done\n", encoding="utf-8")
+    (root / "docs" / "WALKTHROUGH-v1.0.md").write_text("# v1.0\n", encoding="utf-8")
     release.bump("1.0.0", root)
     assert release.check(root) == ["docs/PLAN.md not done: two"]
     (root / "docs" / "PLAN.md").write_text("- [x] one\n- [x] two\n", encoding="utf-8")
     assert release.check(root) == []
+
+
+def test_a_sprint_release_needs_its_walkthrough(tmp_path: Path) -> None:
+    root = copy_repo_bits(tmp_path)
+    (root / "CHANGELOG.md").write_text("## v0.9 next\n", encoding="utf-8")
+    release.bump("0.9.0", root)
+    assert release.check(root) == ["docs/WALKTHROUGH-v0.9.md is missing"]
+    walkthrough = root / "docs" / "WALKTHROUGH-v0.9.md"
+    walkthrough.write_text("<!-- draft -->\n# v0.9\n", encoding="utf-8")
+    assert release.check(root) == [
+        "docs/WALKTHROUGH-v0.9.md is still a draft (remove `<!-- draft -->` when it's finished)"
+    ]
+    walkthrough.write_text("# v0.9\n", encoding="utf-8")
+    assert release.check(root) == []
+
+
+def test_a_patch_release_needs_no_walkthrough(tmp_path: Path) -> None:
+    root = copy_repo_bits(tmp_path)
+    (root / "CHANGELOG.md").write_text("## v0.5.1 a fix\n", encoding="utf-8")
+    release.bump("0.5.1", root)
+    assert release.check(root) == []
+
+
+def test_every_tagged_walkthrough_is_finished() -> None:
+    for version in ("0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0"):
+        assert release.walkthrough_problems(version) == []
 
 
 def test_broken_links_finds_missing_files_but_not_web_links_or_code(tmp_path: Path) -> None:
