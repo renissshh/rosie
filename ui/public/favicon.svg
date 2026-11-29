@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Rosie">
+  <title>Rosie</title>
+  <circle cx="256" cy="256" r="250" fill="#0d1117"/>
+  <circle cx="256" cy="256" r="204" fill="none" stroke="#2a3140" stroke-width="72"/>
+  <path d="M432.67 358A204 204 0 0 1 79.33 358" fill="none" stroke="#60a5fa" stroke-width="72"/>
+  <path d="M53.75 229.37A204 204 0 0 1 154 79.33" fill="none" stroke="#2dd4bf" stroke-width="72"/>
+  <circle cx="256" cy="256" r="86" fill="none" stroke="#2dd4bf" stroke-width="54"/>
+</svg>

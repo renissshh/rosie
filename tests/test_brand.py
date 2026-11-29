@@ -124,7 +124,21 @@ def test_check_mode_reports_stale_files(tmp_path: Path, monkeypatch, capsys) -> 
     monkeypatch.setattr(brand, "ROOT", tmp_path)
     monkeypatch.setattr(brand, "BRAND_DIR", tmp_path / "docs" / "brand")
     monkeypatch.setattr(brand, "ICON_DIR", tmp_path / "icons")
+    monkeypatch.setattr(brand, "PUBLIC_DIR", tmp_path / "public")
     assert brand.main(["--check"]) == 1
     assert "out of date: docs/brand/emblem.svg" in capsys.readouterr().out
     assert brand.main([]) == 0
     assert brand.main(["--check"]) == 0
+
+
+def test_the_orb_page_has_the_small_mark_as_its_favicon() -> None:
+    html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+    assert '<link rel="icon" type="image/svg+xml" href="/favicon.svg" />' in html
+    favicon = (ROOT / "ui" / "public" / "favicon.svg").read_text(encoding="utf-8")
+    assert favicon == brand.to_svg(brand.small_mark(), "Rosie")
+
+
+def test_readme_shows_the_wordmark_for_both_themes() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "docs/brand/wordmark.svg" in readme
+    assert "docs/brand/wordmark-dark.svg" in readme

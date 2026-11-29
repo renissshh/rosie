@@ -6,7 +6,7 @@ study teal) and the white clock hand. One list of shapes is drawn two ways, as S
 docs and as PNG/ICO (Pillow) for the app, so the two can never drift apart. Small icons
 (32 px and below) use a simpler mark with thicker strokes that stays readable.
 
-    python scripts/brand.py            # rewrite docs/brand/*.svg and ui/src-tauri/icons/*
+    python scripts/brand.py            # rewrite docs/brand/, ui/src-tauri/icons/, the favicon
     python scripts/brand.py --check    # exit 1 if any committed file is out of date (CI)
 """
 
@@ -24,6 +24,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 BRAND_DIR = ROOT / "docs" / "brand"
 ICON_DIR = ROOT / "ui" / "src-tauri" / "icons"
+PUBLIC_DIR = ROOT / "ui" / "public"  # Vite copies this into the built page as-is
 
 # The same colours as the orb (ui/src/styles.css) and the Day Ring (ui/src/ringGeometry.ts).
 PALETTE = {
@@ -284,6 +285,7 @@ def outputs() -> dict[Path, bytes]:
         BRAND_DIR / "emblem-small.svg": to_svg(small_mark(), "Rosie"),
         BRAND_DIR / "wordmark.svg": wordmark(PALETTE["ink"]),
         BRAND_DIR / "wordmark-dark.svg": wordmark(PALETTE["ink_dark"]),
+        PUBLIC_DIR / "favicon.svg": to_svg(small_mark(), "Rosie"),  # the deck's browser tab
     }
     out: dict[Path, bytes] = {p: s.encode("utf-8") for p, s in files.items()}
     for name, size in {

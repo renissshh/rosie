@@ -69,7 +69,7 @@ Status legend: `[x]` done, `[ ]` to do.
 - [x] Study coach: sessions, weak-subject detection, quizzes from notes
 - [x] Training coach: voice set logging, progression, stall alerts
 - [x] Always-on server option (Docker) sharing rosie-vault via git
-- [ ] Identity: emblem SVG, icons, wordmark **[needs you]**: approve the Day Ring orb direction first (`docs/images/orb-looks.png`)
+- [x] Identity: emblem SVG, icons, wordmark, drawn by `scripts/brand.py` (`docs/BRAND.md`, decision 0004; Day Ring orb approved Nov 29)
 - [x] Hardening: error recovery, vault backups, rate limits
 - [x] Windows installer script, user guide, demo GIF
 - [x] Final tests: end to end in the terminal, on Telegram and in the browser; a whole day on a fake clock; release check (`docs/TESTING.md`)
