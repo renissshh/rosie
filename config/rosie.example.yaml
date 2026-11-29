@@ -23,6 +23,7 @@ llm:
 #   model: "gemini-2.5-flash"
 #   base_url: "https://generativelanguage.googleapis.com/v1beta/openai/"
 #   api_key_env: "GEMINI_API_KEY"
+#   max_per_minute: 10        # stay under the free tier's requests-per-minute quota
 
 max_agent_steps: 8
 
@@ -48,3 +49,13 @@ day_blocks:
 # Dates to count down to on the Command Deck; the nearest one still ahead is shown.
 countdowns:
   - { label: "Semester exams", date: "2027-05-10" }
+
+# Your subjects, for the study coach ("how's my studying?"). A study-log line counts for
+# a subject when it mentions it: "DBMS normal forms 45m" -> DBMS.
+subjects: [DBMS, OS, Java, Maths]
+
+# Always-on server (docs/SERVER.md). "server" = an always-on `rosie server` sends the
+# morning brief and nightly review, so this laptop doesn't.
+clock: here
+# How often rosie-vault is pulled and pushed while Rosie runs (minutes).
+vault_sync_minutes: 10

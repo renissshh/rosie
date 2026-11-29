@@ -66,10 +66,11 @@ Status legend: `[x]` done, `[ ]` to do.
 - [x] Merge, tag v0.5, walkthrough doc (`docs/WALKTHROUGH-v0.5.md`)
 
 ## Sprint 6: Coaches + ship (Dec 30 to Jan 5) -> v1.0
-- [ ] Study coach: sessions, weak-subject detection, quizzes from notes
-- [ ] Training coach: voice set logging, progression, stall alerts
-- [ ] Always-on server option (Docker) sharing rosie-vault via git
-- [ ] Identity: emblem SVG, icons, wordmark
-- [ ] Hardening: error recovery, vault backups, rate limits
-- [ ] Windows installer script, user guide, demo GIF
-- [ ] Final tests, merge, tag v1.0
+- [x] Study coach: sessions, weak-subject detection, quizzes from notes
+- [x] Training coach: voice set logging, progression, stall alerts
+- [x] Always-on server option (Docker) sharing rosie-vault via git
+- [x] Identity: emblem SVG, icons, wordmark, drawn by `scripts/brand.py` (`docs/BRAND.md`, decision 0004; Day Ring orb approved Nov 29)
+- [x] Hardening: error recovery, vault backups, rate limits
+- [x] Windows installer script, user guide, demo GIF
+- [x] Final tests: end to end in the terminal, on Telegram and in the browser; a whole day on a fake clock; release check (`docs/TESTING.md`)
+- [x] Merge, tag v1.0, walkthrough doc (`docs/WALKTHROUGH-v1.0.md`)

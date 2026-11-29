@@ -38,6 +38,7 @@ class LLMConfig(BaseModel):
     base_url: str = "http://localhost:11434/v1"
     api_key_env: str | None = None  # name of the env var holding the key, never the key
     timeout_s: float = 120.0
+    max_per_minute: int | None = Field(default=None, ge=1)  # free-tier quota; None = no limit
 
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -94,6 +95,11 @@ class RosieConfig(BaseModel):
     voice: str = "kokoro-emma"  # see `rosie voices`
     day_blocks: list[DayBlock] = Field(default_factory=list)  # the orb's Day Ring
     countdowns: list[Countdown] = Field(default_factory=list)  # shown on the Command Deck
+    subjects: list[str] = Field(default_factory=list)  # for the study coach, e.g. [DBMS, OS]
+    # Which machine sends the morning brief and nightly review: "here", or "server" when
+    # an always-on `rosie server` does it (then this laptop doesn't, so nothing doubles).
+    clock: Literal["here", "server"] = "here"
+    vault_sync_minutes: int = Field(default=10, ge=1)  # git pull/push of rosie-vault
 
     @model_validator(mode="after")
     def _derive_paths(self) -> RosieConfig:
