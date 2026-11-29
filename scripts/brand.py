@@ -326,11 +326,16 @@ def same_picture(a: bytes, b: bytes, tolerance: float = 2.0) -> bool:
     return True
 
 
+def same_text(a: bytes, b: bytes) -> bool:
+    """SVGs match exactly, except that Git on Windows may check them out with CRLF."""
+    return a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
+
+
 def stale(files: dict[Path, bytes]) -> list[str]:
     bad = []
     for path, data in files.items():
         ok = path.is_file() and (
-            path.read_bytes() == data
+            same_text(path.read_bytes(), data)
             if path.suffix == ".svg"
             else same_picture(path.read_bytes(), data)
         )
