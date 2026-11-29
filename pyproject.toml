@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6", "numpy>=1.26", "av>=12"]
+dev = ["pytest>=8.0", "ruff>=0.6", "numpy>=1.26", "av>=12", "pillow>=10.1"]  # pillow: scripts/brand.py
 # Microphone and speakers (Sprint 4). Not needed for chat, Telegram or tests.
 # Browser end-to-end tests (tests/e2e, docs/TESTING.md); then `python -m playwright install chromium`.
 e2e = ["playwright>=1.45"]
