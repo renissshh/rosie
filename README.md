@@ -11,7 +11,7 @@ Rosie is a personal AI chief of staff that lives on a Windows laptop as a floati
 answers on Telegram from the phone, and keeps her own second brain in a separate
 Obsidian vault. Say "Hey Rosie" and she tells you what matters today.
 
-> Status: **v0.5 "opens at login"** ([walkthrough](docs/WALKTHROUGH-v0.5.md)). Sprint 6 (coaches + ship) next. See [docs/PLAN.md](docs/PLAN.md).
+> Status: **v1.0 "chief of staff"** ([walkthrough](docs/WALKTHROUGH-v1.0.md)). All six sprints done; see [docs/PLAN.md](docs/PLAN.md) and the [changelog](CHANGELOG.md).
 
 ![Rosie's orb going through its looks](docs/images/demo.gif)
 

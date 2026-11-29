@@ -73,4 +73,4 @@ Status legend: `[x]` done, `[ ]` to do.
 - [x] Hardening: error recovery, vault backups, rate limits
 - [x] Windows installer script, user guide, demo GIF
 - [x] Final tests: end to end in the terminal, on Telegram and in the browser; a whole day on a fake clock; release check (`docs/TESTING.md`)
-- [ ] Merge, tag v1.0, walkthrough doc (`docs/WALKTHROUGH-v1.0.md`, drafted; finish the Identity section and drop the draft mark)
+- [x] Merge, tag v1.0, walkthrough doc (`docs/WALKTHROUGH-v1.0.md`)

@@ -16,6 +16,10 @@ sys.modules["release"] = release  # dataclasses look their module up here
 _spec.loader.exec_module(release)
 
 
+CURRENT = release.read_versions(ROOT)[0][1]  # the version the repo is at now
+NEXT = "9.9.0"  # a version no file has yet
+
+
 def copy_repo_bits(tmp_path: Path) -> Path:
     """The version files, PLAN and CHANGELOG of this repo, in a temp folder."""
     for rel in {spot.path for spot in release.SPOTS} | {"docs/PLAN.md", "CHANGELOG.md"}:
@@ -56,19 +60,19 @@ def test_changelog_has_a_section_for_every_tag_so_far() -> None:
 
 def test_bump_writes_every_spot(tmp_path: Path) -> None:
     root = copy_repo_bits(tmp_path)
-    changed = release.bump("1.0.0", root)
+    changed = release.bump(NEXT, root)
     assert len(changed) == 7  # files; package-lock.json holds two spots
-    assert {v for _, v in release.read_versions(root)} == {"1.0.0"}
+    assert {v for _, v in release.read_versions(root)} == {NEXT}
 
 
 def test_bump_leaves_other_versions_alone(tmp_path: Path) -> None:
     root = copy_repo_bits(tmp_path)
     lock = root / "ui" / "src-tauri" / "Cargo.lock"
     before = lock.read_text(encoding="utf-8")
-    release.bump("1.0.0", root)
+    release.bump(NEXT, root)
     after = lock.read_text(encoding="utf-8")
     diff = [(a, b) for a, b in zip(before.splitlines(), after.splitlines(), strict=True) if a != b]
-    assert diff == [('version = "0.5.0"', 'version = "1.0.0"')]
+    assert diff == [(f'version = "{CURRENT}"', f'version = "{NEXT}"')]
 
 
 def test_bump_keeps_windows_line_endings(tmp_path: Path) -> None:
@@ -98,7 +102,7 @@ def test_tag_names() -> None:
 def test_check_catches_drifted_versions(tmp_path: Path) -> None:
     root = copy_repo_bits(tmp_path)
     init = root / "src" / "rosie" / "__init__.py"
-    init.write_text(init.read_text(encoding="utf-8").replace("0.5.0", "0.6.0"), encoding="utf-8")
+    init.write_text(init.read_text(encoding="utf-8").replace(CURRENT, "0.6.0"), encoding="utf-8")
     problems = release.check(root)
     assert problems[0].startswith("versions disagree")
     assert "src/rosie/__init__.py: version 0.6.0" in problems
@@ -181,9 +185,10 @@ def test_main_check_reports_and_exits_1(tmp_path: Path, capsys) -> None:
 
 def test_main_check_says_ready(tmp_path: Path, capsys) -> None:
     root = copy_repo_bits(tmp_path)
-    (root / "CHANGELOG.md").write_text("## v0.5 opens at login\n", encoding="utf-8")
+    tag = release.tag_for(CURRENT)
+    (root / "CHANGELOG.md").write_text(f"## {tag} this release\n", encoding="utf-8")
     assert release.main(["check"], root) == 0
-    assert "Ready to tag v0.5 (0.5.0)." in capsys.readouterr().out
+    assert f"Ready to tag {tag} ({CURRENT})." in capsys.readouterr().out
 
 
 # -- tags for sprint merges -----------------------------------------------------------

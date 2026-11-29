@@ -1,14 +1,11 @@
-<!-- draft -->
 # v1.0 walkthrough: "chief of staff"
 
-> Draft, written ahead of the release. The identity section is filled in once the orb's
-> look is approved; then the draft mark at the top comes out and
-> `python scripts/release.py check` lets v1.0 be tagged.
+![Rosie](brand/wordmark.svg)
 
 Sprint 6 turns Rosie from a helper into a coach: she now notices what you're
 neglecting in your studies and where your training has stalled, can keep working while
-the laptop is closed, protects your data on her own, installs with one script and is
-tested end to end the way you use her. Builds on [v0.5](WALKTHROUGH-v0.5.md). Everyday
+the laptop is closed, protects your data on her own, installs with one script, is
+tested end to end the way you use her, and has her own emblem and icons. Builds on [v0.5](WALKTHROUGH-v0.5.md). Everyday
 use: [USER-GUIDE.md](USER-GUIDE.md).
 
 ## What works
@@ -35,6 +32,7 @@ src/rosie/backup.py, ratelimit.py   daily zips, 20 messages a minute, cloud quot
 orb watchdog (Rust)                 restarts a crashed core, at most 5 times in 10 minutes
 scripts/install-windows.ps1         one script, safe to run twice; -Orb and -Voice options
 scripts/release.py, tag.yml         one version everywhere, a checklist, tags made by CI
+scripts/brand.py                    emblem, icons, favicon and wordmark from one set of shapes
 tests/e2e, tests/test_whole_day.py  terminal, Telegram and browser end to end; a fake-clock day
 ```
 
@@ -43,8 +41,15 @@ Details: [COACHES.md](COACHES.md), [SERVER.md](SERVER.md),
 
 ## Identity
 
-To be filled in after approval: the emblem, the icon set (tray, taskbar, installer) and
-the wordmark, in the direction chosen from `docs/images/orb-looks.png`.
+<img src="brand/emblem.svg" alt="Rosie's emblem" width="120" align="right">
+
+The emblem is the orb you approved: a dark core with the teal inner ring, and the Day
+Ring around it with college (blue), gym (pink) and study (teal) blocks and the clock
+hand. Tray, taskbar and installer icons, the orb page's favicon and the wordmark all
+come from it. `scripts/brand.py` draws every file from one list of shapes, as SVG for
+the docs and with Pillow for the app's PNG and ICO files; at 32 px and below a simpler,
+thicker mark takes over so the tray icon stays readable. Details:
+[BRAND.md](BRAND.md), [decision 0004](decisions/0004-identity.md).
 
 ## Design decisions worth explaining
 
@@ -58,6 +63,7 @@ the wordmark, in the direction chosen from `docs/images/orb-looks.png`.
 | Backups as zips beside git | Git protects against bad edits, the zips against a broken repository; written under a temporary name so a crash never leaves half a backup |
 | Rate limits before the LLM is called | A runaway loop can't burn the free cloud quota or flood the agent |
 | End-to-end tests with fakes at the edges | A fake model and a fake Bot API make the real wiring testable on CI with no token and no network |
+| Identity drawn from code, not a design tool | Free, reviewable in a diff, one colour change instead of re-exporting nine files; a test fails if an icon is edited by hand or the colours drift from the orb's |
 | Tags made by CI, checked by `release.py check` | The build environment can't push tags; GitHub can. The check refuses mismatched versions, a missing changelog section or walkthrough, broken doc links and, for v1.0, any unfinished plan item |
 
 ## Needs you (after exams, optional)
