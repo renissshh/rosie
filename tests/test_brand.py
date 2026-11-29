@@ -120,6 +120,13 @@ def test_tauri_uses_the_generated_icons() -> None:
         assert re.sub(r"^icons/", "", rel) in {p.name for p in brand.outputs()}
 
 
+def test_svgs_checked_out_with_windows_line_endings_still_match() -> None:
+    """Windows CI caught this: Git's autocrlf turns the SVGs' LF into CRLF on checkout."""
+    svg = brand.to_svg(brand.emblem(), "Rosie").encode("utf-8")
+    assert brand.same_text(svg.replace(b"\n", b"\r\n"), svg)
+    assert not brand.same_text(svg.replace(b"#2dd4bf", b"#000000"), svg)
+
+
 def test_check_mode_reports_stale_files(tmp_path: Path, monkeypatch, capsys) -> None:
     monkeypatch.setattr(brand, "ROOT", tmp_path)
     monkeypatch.setattr(brand, "BRAND_DIR", tmp_path / "docs" / "brand")
