@@ -14,6 +14,7 @@ from one list of shapes, so the docs, the app icons and the orb always agree.
 | [brand/wordmark.svg](brand/wordmark.svg) | "rosie" for dark backgrounds, the emblem as the "o" |
 | [brand/wordmark-dark.svg](brand/wordmark-dark.svg) | The same for light backgrounds |
 | `ui/src-tauri/icons/*.png`, `icon.ico` | The app, tray and installer icons (ICO: 16, 24, 32, 48, 64, 256 px) |
+| `ui/public/favicon.svg` | The small mark as the browser tab icon of the orb page and Command Deck |
 
 ## The emblem
 
@@ -43,7 +44,7 @@ installed.
 Edit the shapes or `PALETTE` in `scripts/brand.py`, then:
 
 ```powershell
-python scripts/brand.py            # rewrites docs/brand/ and ui/src-tauri/icons/
+python scripts/brand.py            # rewrites docs/brand/, ui/src-tauri/icons/, the favicon
 python scripts/brand.py --check    # what CI checks (tests/test_brand.py)
 ```
 

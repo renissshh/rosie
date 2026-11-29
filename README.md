@@ -1,4 +1,9 @@
-# Rosie
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark.svg">
+    <img src="docs/brand/wordmark-dark.svg" alt="Rosie" height="72">
+  </picture>
+</h1>
 
 **R.O.S.I.E.: Reminders, Organization, Study, Insight, Execution.**
 
@@ -75,7 +80,8 @@ Tags are made by CI: on every push to `main`, `.github/workflows/tag.yml` gives 
 Configuration: copy `config/rosie.example.yaml` to `config/rosie.yaml` and `.env.example`
 to `.env`. Secrets live only in `.env`.
 
-Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Credits: [CREDITS.md](CREDITS.md).
+Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Emblem, icons and wordmark:
+[docs/BRAND.md](docs/BRAND.md). Credits: [CREDITS.md](CREDITS.md).
 
 ## License
 
