@@ -1,4 +1,9 @@
-# Rosie
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/wordmark.svg">
+    <img src="docs/brand/wordmark-dark.svg" alt="Rosie" height="72">
+  </picture>
+</h1>
 
 **R.O.S.I.E.: Reminders, Organization, Study, Insight, Execution.**
 
@@ -6,7 +11,11 @@ Rosie is a personal AI chief of staff that lives on a Windows laptop as a floati
 answers on Telegram from the phone, and keeps her own second brain in a separate
 Obsidian vault. Say "Hey Rosie" and she tells you what matters today.
 
-> Status: **v0.5 "opens at login"** ([walkthrough](docs/WALKTHROUGH-v0.5.md)). Sprint 6 (coaches + ship) next. See [docs/PLAN.md](docs/PLAN.md).
+> Status: **v1.0 "chief of staff"** ([walkthrough](docs/WALKTHROUGH-v1.0.md)). All six sprints done; see [docs/PLAN.md](docs/PLAN.md) and the [changelog](CHANGELOG.md).
+
+![Rosie's orb going through its looks](docs/images/demo.gif)
+
+New here? Read the [user guide](docs/USER-GUIDE.md).
 
 ## What she will do (v1.0)
 
@@ -58,12 +67,21 @@ ruff check . && ruff format --check .
 python -m pytest
 ```
 
-The orb UI lives in `ui/` (Tauri 2 + React): see [docs/UI.md](docs/UI.md).
+The orb UI lives in `ui/` (Tauri 2 + React): see [docs/UI.md](docs/UI.md). All test layers,
+including the browser end-to-end tests: [docs/TESTING.md](docs/TESTING.md).
+
+Releasing: `python scripts/release.py bump X.Y.Z` writes the version into all seven files
+that carry it, and `python scripts/release.py check` must say "Ready to tag" (versions agree,
+a [CHANGELOG.md](CHANGELOG.md) section exists, the walkthrough exists and isn't marked
+`<!-- draft -->`, no broken doc links; for v1.0 the whole plan is done).
+Tags are made by CI: on every push to `main`, `.github/workflows/tag.yml` gives each
+`Merge dev into main: v0.N` commit its `v0.N` tag if it has none.
 
 Configuration: copy `config/rosie.example.yaml` to `config/rosie.yaml` and `.env.example`
 to `.env`. Secrets live only in `.env`.
 
-Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Credits: [CREDITS.md](CREDITS.md).
+Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Emblem, icons and wordmark:
+[docs/BRAND.md](docs/BRAND.md). Credits: [CREDITS.md](CREDITS.md).
 
 ## License
 

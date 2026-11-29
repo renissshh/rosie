@@ -11,10 +11,12 @@
     rosie voice [--config PATH]   hands-free: "Hey Rosie", then talk (needs [voice])
     rosie say TEXT [--voice NAME] [--out FILE.wav]  hear (or save) a voice
     rosie serve [--voice]         Rosie's core for the orb UI (WebSocket on 127.0.0.1:8765)
+    rosie server [--config PATH]  always-on mode: Telegram + reminders + vault git sync
     rosie --version
 
 Config file lookup: --config, then the ROSIE_CONFIG env var, then
-./config/rosie.yaml. A `.env` in the current folder is loaded for secrets.
+./config/rosie.yaml. Secrets come from `.env` in the current folder, then from the
+repo folder above config/ (so the core finds them when the orb starts it at login).
 """
 
 from __future__ import annotations
@@ -23,11 +25,12 @@ import argparse
 import os
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from rosie import __version__
-from rosie.brief import MorningBrief, build_brief
+from rosie.backup import schedule_backups
+from rosie.brief import BRIEF_JOB, MorningBrief, build_brief, coach_notes
 from rosie.builtin_tools import register_builtin_tools
 from rosie.config import RosieConfig, load_config, load_dotenv
 from rosie.context import ContextBuilder
@@ -35,13 +38,19 @@ from rosie.llm import LLMError
 from rosie.memory import FactStore, register_memory_tools
 from rosie.notify import DesktopNotifier, Router
 from rosie.prompt import now_in
+from rosie.quiz import register_quiz_tool
+from rosie.ratelimit import RateLimiter
 from rosie.reminders import Reminders, register_reminder_tools
 from rosie.review import REVIEW_JOB, NightlyReview, run_in_terminal
 from rosie.scheduler import Scheduler
 from rosie.search import NoteIndex, register_search_tool
+from rosie.study import StudyTimer, register_study_tools
 from rosie.tasks import TaskStore, register_task_tools
 from rosie.tools import ToolRegistry
+from rosie.training import TrainingLog, register_training_tools
 from rosie.vault_writer import VaultWriter
+
+TELEGRAM_PER_MINUTE = 20
 
 
 def find_config(arg: str | None, environ: Mapping[str, str] | None = None) -> Path | None:
@@ -54,6 +63,17 @@ def find_config(arg: str | None, environ: Mapping[str, str] | None = None) -> Pa
     return default if default.is_file() else None
 
 
+def load_env(config_arg: str | None) -> Path | None:
+    """Find rosie.yaml and load secrets from `.env`: the current folder first, then the
+    folder above `config/` (the repo). The second matters when the orb starts the core at
+    login, from a folder that isn't the repo. Variables already set always win."""
+    config_path = find_config(config_arg)
+    load_dotenv(Path(".env"))
+    if config_path is not None:
+        load_dotenv(config_path.resolve().parent.parent / ".env")
+    return config_path
+
+
 def build_registry(config: RosieConfig, reminders: Reminders | None = None) -> ToolRegistry:
     """All tools Rosie has today. Reminder tools need a running scheduler, so they're optional."""
     registry = ToolRegistry()
@@ -61,6 +81,11 @@ def build_registry(config: RosieConfig, reminders: Reminders | None = None) -> T
     register_memory_tools(registry, fact_store(config))
     register_task_tools(registry, task_store(config))
     register_search_tool(registry, note_index(config))
+    register_study_tools(registry, study_timer(config), config.subjects, lambda: today_in(config))
+    register_quiz_tool(registry, config)
+    register_training_tools(
+        registry, TrainingLog(vault_writer(config), lambda: now_in(config.timezone))
+    )
     if reminders is not None:
         register_reminder_tools(registry, reminders)
     return registry
@@ -80,23 +105,47 @@ def start_reminders(
     `on_review` starts the review where it can be answered (Telegram); without it Rosie
     just reminds you to run `rosie review`.
     """
-    scheduler = Scheduler(config.data_dir / "index" / "scheduler.db", config.timezone)
-    reminders = Reminders(scheduler, notify, vault_writer(config), config.timezone)
-    MorningBrief(task_store(config), vault_writer(config), notify, reminders).schedule(
-        config.brief_time
-    )
-    scheduler.on(
-        REVIEW_JOB,
-        lambda job: (
-            on_review()
-            if on_review
-            else notify("Rosie", "Time for your nightly review: run `rosie review`.")
-        ),
-    )
-    scheduler.ensure_daily(REVIEW_JOB, config.review_time)
+    reminders = build_schedule(config, notify, on_review)
     stop = threading.Event()
-    threading.Thread(target=scheduler.run_forever, args=(stop,), daemon=True).start()
+    threading.Thread(target=reminders.scheduler.run_forever, args=(stop,), daemon=True).start()
     return reminders, stop
+
+
+def build_schedule(
+    config: RosieConfig,
+    notify,
+    on_review: Callable[[], None] | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> Reminders:
+    """Everything Rosie does on a clock, wired but not started: reminders, morning brief,
+    nightly review and vault backups. `now` (UTC) lets tests run a whole day in a second
+    (tests/test_whole_day.py); safe to call on every start, nothing gets scheduled twice."""
+    db = config.data_dir / "index" / "scheduler.db"
+    scheduler = Scheduler(db, config.timezone, now) if now else Scheduler(db, config.timezone)
+    reminders = Reminders(scheduler, notify, vault_writer(config), config.timezone)
+    if config.clock == "server":
+        # An always-on server sends the brief and review; this machine only keeps its
+        # own reminders, so nothing arrives twice.
+        scheduler.drop(BRIEF_JOB)
+        scheduler.drop(REVIEW_JOB)
+    else:
+        coach = lambda: coach_notes(config.vault_dir, config.subjects, today_in(config))  # noqa: E731
+        MorningBrief(task_store(config), vault_writer(config), notify, reminders, coach).schedule(
+            config.brief_time
+        )
+        scheduler.on(
+            REVIEW_JOB,
+            lambda job: (
+                on_review()
+                if on_review
+                else notify("Rosie", "Time for your nightly review: run `rosie review`.")
+            ),
+        )
+        scheduler.ensure_daily(REVIEW_JOB, config.review_time)
+    schedule_backups(
+        scheduler, config.vault_dir, config.data_dir / "backups", lambda: today_in(config)
+    )
+    return reminders
 
 
 def note_index(config: RosieConfig) -> NoteIndex:
@@ -111,6 +160,11 @@ def vault_writer(config: RosieConfig) -> VaultWriter:
     return VaultWriter(config.vault_dir, forbidden=forbidden)
 
 
+def study_timer(config: RosieConfig) -> StudyTimer:
+    state = config.data_dir / "index" / "study_session.json"
+    return StudyTimer(state, vault_writer(config), lambda: now_in(config.timezone))
+
+
 def task_store(config: RosieConfig) -> TaskStore:
     return TaskStore(vault_writer(config), today=lambda: today_in(config))
 
@@ -123,8 +177,11 @@ def fact_store(config: RosieConfig) -> FactStore:
     return FactStore(vault_writer(config), config.data_dir / "index" / "memory.db")
 
 
-def telegram_reply(text: str, review: NightlyReview, session) -> str:
-    """While the nightly review is running, messages are its answers; otherwise chat."""
+def telegram_reply(text: str, review: NightlyReview, session, limiter=None) -> str:
+    """While the nightly review is running, messages are its answers; otherwise chat.
+    More than 20 messages a minute get a "slow down" instead of reaching the agent."""
+    if limiter is not None and not limiter.allow():
+        return f"Slow down a little: try again in {limiter.retry_after():.0f} s."
     if review.active:
         return review.answer(text)
     if text.strip().lower() in {"/review", "review"}:
@@ -153,14 +210,39 @@ def add_voice_notes(bot, config: RosieConfig) -> bool:
     return True
 
 
-def run_telegram(config_arg: str | None, environ: Mapping[str, str] | None = None) -> int:
+def start_vault_sync(config: RosieConfig, stop: threading.Event) -> threading.Thread:
+    """Keep rosie-vault in step with its git remote in the background."""
+    from rosie.vault import GitSync, ensure_layout, sync_forever
+
+    ensure_layout(config.vault_dir)
+    thread = threading.Thread(
+        target=sync_forever,
+        args=(GitSync(config.vault_dir), stop, config.vault_sync_minutes * 60),
+        daemon=True,
+    )
+    thread.start()
+    return thread
+
+
+def run_telegram(
+    config_arg: str | None,
+    environ: Mapping[str, str] | None = None,
+    server: bool = False,
+    stop_when: threading.Event | None = None,
+    http=None,
+) -> int:
+    """`rosie telegram`; with server=True it is `rosie server`: the same bot, plus the
+    vault kept in sync with git, for an always-on machine (see docs/SERVER.md).
+
+    `stop_when` (stop from another thread) and `http` (an httpx.Client for the Bot API)
+    let tests run the whole bot against a fake Telegram (tests/e2e/test_phone_e2e.py).
+    """
     from rosie.chat import build_session
     from rosie.telegram import TelegramError, bot_from_env
 
-    load_dotenv(Path(".env"))
-    config = load_config(find_config(config_arg))
+    config = load_config(load_env(config_arg))
     try:
-        bot = bot_from_env(os.environ if environ is None else environ)
+        bot = bot_from_env(os.environ if environ is None else environ, http=http)
     except TelegramError as exc:
         print(f"Telegram is not set up: {exc}")
         return 1
@@ -172,15 +254,21 @@ def run_telegram(config_arg: str | None, environ: Mapping[str, str] | None = Non
     session = build_session(
         config, build_registry(config, reminders), context=context.build, ask_user=bot.ask
     )
-    bot.on_message = lambda text: telegram_reply(text, review, session)
+    limiter = RateLimiter(TELEGRAM_PER_MINUTE)
+    bot.on_message = lambda text: telegram_reply(text, review, session, limiter)
     add_voice_notes(bot, config)
-    print("Rosie is listening on Telegram. Ctrl+C to stop.")
+    sync = start_vault_sync(config, stop) if server else None
+    if stop_when is not None:
+        threading.Thread(target=lambda: (stop_when.wait(), stop.set()), daemon=True).start()
+    print(("Rosie server" if server else "Rosie") + " is listening on Telegram. Ctrl+C to stop.")
     try:
         bot.run_forever(stop)
     except KeyboardInterrupt:
         pass
     finally:
         stop.set()
+        if sync is not None:
+            sync.join(timeout=60)  # last push before exit
     return 0
 
 
@@ -219,8 +307,7 @@ def run_voice(config_arg: str | None) -> int:
     from rosie.chat import build_session
     from rosie.tts import TTSError
 
-    load_dotenv(Path(".env"))
-    config = load_config(find_config(config_arg))
+    config = load_config(load_env(config_arg))
     terminal = lambda title, text: print(f"[{title}] {text}")  # noqa: E731
     holder: dict = {}
     try:
@@ -292,8 +379,7 @@ def run_serve(
     from rosie.health import HealthFeed
     from rosie.quicklog import DeckFeed, QuickLog
 
-    load_dotenv(Path(".env"))
-    config = load_config(find_config(config_arg))
+    config = load_config(load_env(config_arg))
     bridge = Bridge(port=port)
     stop = stop or threading.Event()
     reminders, scheduler_stop = start_reminders(
@@ -324,6 +410,7 @@ def run_serve(
         args=([health.tick, watcher.tick, deck.refresh], now, scheduler_stop),
         daemon=True,
     ).start()
+    start_vault_sync(config, scheduler_stop)
     if not (voice and start_orb_voice(config, bridge, ask)):
 
         def no_voice(message):
@@ -336,6 +423,10 @@ def run_serve(
         bridge.run_forever(stop)
     except KeyboardInterrupt:
         pass
+    except OSError as exc:  # usually: the port is taken by a core that's already running
+        print(f"Can't listen on 127.0.0.1:{port} ({exc.strerror or exc}).")
+        print("Is Rosie's core already running? The orb connects to that one.")
+        return 1
     finally:
         scheduler_stop.set()
     return 0
@@ -404,6 +495,8 @@ def _parser() -> argparse.ArgumentParser:
     serve.add_argument("--config", help="path to rosie.yaml")
     serve.add_argument("--port", type=int, default=8765, help="WebSocket port (default 8765)")
     serve.add_argument("--voice", action="store_true", help='also listen for "Hey Rosie"')
+    server = sub.add_parser("server", help="always-on mode (Docker): Telegram + vault sync")
+    server.add_argument("--config", help="path to rosie.yaml")
     review = sub.add_parser("review", help="nightly review in the terminal")
     review.add_argument("--config", help="path to rosie.yaml")
     telegram = sub.add_parser("telegram", help="answer on Telegram from your phone")
@@ -419,8 +512,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "chat":
         from rosie.chat import build_session, run_chat
 
-        load_dotenv(Path(".env"))
-        config = load_config(find_config(args.config))
+        config = load_config(load_env(args.config))
         context = ContextBuilder(fact_store(config), task_store(config))
         terminal = lambda title, text: print(f"\n[{title}] {text}")  # noqa: E731
         reminders, stop = start_reminders(config, Router(desktop_or_none(), terminal))
@@ -432,12 +524,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "doctor":
         from rosie.doctor import report, run_checks
 
-        load_dotenv(Path(".env"))
-        text, code = report(run_checks(load_config(find_config(args.config))))
+        text, code = report(run_checks(load_config(load_env(args.config))))
         print(text)
         return code
     if args.command == "brief":
-        print(build_brief(task_store(load_config(find_config(args.config)))), end="")
+        config = load_config(find_config(args.config))
+        coach = lambda: coach_notes(config.vault_dir, config.subjects, today_in(config))  # noqa: E731
+        print(build_brief(task_store(config), coach=coach), end="")
         return 0
     if args.command == "voices":
         from rosie.tts import VOICES
@@ -459,6 +552,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.command == "telegram":
         return run_telegram(args.config)
+    if args.command == "server":
+        return run_telegram(args.config, server=True)
     if args.command == "serve":
         return run_serve(args.config, args.port, voice=args.voice)
     if args.command == "vault":
