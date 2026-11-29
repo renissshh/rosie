@@ -76,6 +76,8 @@ a [CHANGELOG.md](CHANGELOG.md) section exists, the walkthrough exists and isn't 
 `<!-- draft -->`, no broken doc links; for v1.0 the whole plan is done).
 Tags are made by CI: on every push to `main`, `.github/workflows/tag.yml` gives each
 `Merge dev into main: v0.N` commit its `v0.N` tag if it has none.
+GitHub won't let CI's token tag v0.1 to v0.5 (their commits have older workflow files);
+`python scripts/release.py tag-merges --push` from your laptop makes those once.
 
 Configuration: copy `config/rosie.example.yaml` to `config/rosie.yaml` and `.env.example`
 to `.env`. Secrets live only in `.env`.

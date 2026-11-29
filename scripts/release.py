@@ -217,9 +217,9 @@ def git(root: Path, *args: str) -> str:
     return result.stdout
 
 
-def tag_merges(root: Path = ROOT, ref: str = "HEAD", push: bool = False) -> list[str]:
+def tag_merges(root: Path = ROOT, ref: str = "HEAD") -> list[str]:
     """Create the missing sprint-merge tags (annotated, message = the merge subject).
-    With push=True they are pushed to origin too. Returns the tags created."""
+    Returns the tags created; `push_tags` sends them to origin."""
     existing = set(git(root, "tag", "--list").split())
     created = []
     for tag, commit, subject in merge_tags(git(root, "log", "--merges", "--format=%H %s", ref)):
@@ -227,9 +227,30 @@ def tag_merges(root: Path = ROOT, ref: str = "HEAD", push: bool = False) -> list
             continue
         git(root, "tag", "-a", tag, commit, "-m", subject)
         created.append(tag)
-    if push and created:
-        git(root, "push", "origin", *[f"refs/tags/{tag}" for tag in created])
     return created
+
+
+WORKFLOW_REFUSAL = "without `workflows` permission"
+
+
+def push_tags(root: Path, tags: list[str]) -> list[str]:
+    """Push each tag on its own. Returns the tags GitHub refused for the `workflows` reason.
+
+    CI's own token may not push a tag on a commit whose workflow files differ from
+    today's (GitHub's rule, found on the v1.0 merge: v1.0 went through, the older
+    v0.1 to v0.5 were refused). Those can only be pushed with a personal login, so
+    they are reported rather than failing every later run; any other error still fails.
+    """
+    refused = []
+    for tag in tags:
+        try:
+            git(root, "push", "origin", f"refs/tags/{tag}")
+        except ReleaseError as exc:
+            if WORKFLOW_REFUSAL not in str(exc):
+                raise
+            git(root, "tag", "-d", tag)  # so the next run tries it again
+            refused.append(tag)
+    return refused
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
@@ -253,8 +274,17 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
                 print(f"updated {path}")
             return 0
         if args.command == "tag-merges":
-            created = tag_merges(root, args.ref, args.push)
-            print("tagged " + ", ".join(created) if created else "every sprint merge has its tag")
+            created = tag_merges(root, args.ref)
+            refused = push_tags(root, created) if args.push else []
+            pushed = [t for t in created if t not in refused]
+            print("tagged " + ", ".join(pushed) if pushed else "no new tags pushed")
+            for tag in refused:
+                # ::warning:: shows up on the run's summary page in GitHub Actions
+                print(
+                    f"::warning::{tag} needs a personal push (GitHub's CI token may not tag "
+                    "commits with older workflow files): run "
+                    "`python scripts/release.py tag-merges --push` on your laptop"
+                )
             return 0
         problems = check(root)
     except ReleaseError as exc:
