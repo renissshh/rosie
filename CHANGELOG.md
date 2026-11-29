@@ -3,7 +3,7 @@
 One section per release tag. `python scripts/release.py check` refuses to tag a
 version that has no section here. Details for each release are in its walkthrough.
 
-## Unreleased (toward v1.0)
+## v1.0 "chief of staff" (2026-11-29)
 
 - Study coach: timed sessions, weak-subject report, quizzes from your own notes ([COACHES.md](docs/COACHES.md)).
 - Training coach: "bench 3x8 at 40 kg" logging (spoken numbers too), progression, stall alerts.
@@ -16,6 +16,9 @@ version that has no section here. Details for each release are in its walkthroug
   real browser; a whole day of the schedule on a fake clock ([TESTING.md](docs/TESTING.md)).
 - `scripts/release.py`: one version in every file, and a checklist before tagging.
 - CI tags every sprint merge on `main` (`.github/workflows/tag.yml`), including v0.1 to v0.5.
+- Identity: emblem, icon set, favicon and wordmark, all drawn by `scripts/brand.py`
+  ([BRAND.md](docs/BRAND.md)).
+- [Walkthrough](docs/WALKTHROUGH-v1.0.md).
 
 ## v0.5 "opens at login" (2026-11-27)
 
