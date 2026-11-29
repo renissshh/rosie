@@ -240,3 +240,66 @@ def test_tag_merges_in_a_real_repo(tmp_path: Path) -> None:
     assert release.tag_merges(repo) == []  # safe to run again
     assert _git(repo, "rev-list", "-n1", "v0.2") == _git(repo, "rev-parse", "HEAD")
     assert "made by hand" in _git(repo, "tag", "-n1", "v0.1")
+
+
+def _repo_with_two_sprint_merges(tmp_path: Path) -> tuple[Path, Path]:
+    if shutil.which("git") is None:
+        pytest.skip("git not installed")
+    remote, repo = tmp_path / "remote.git", tmp_path / "repo"
+    _git(tmp_path, "init", "-q", "--bare", str(remote))
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.name", "t")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "start")
+    for version in ["v0.1", "v0.2"]:
+        _git(repo, "checkout", "-q", "-b", "dev")
+        _git(repo, "commit", "-q", "--allow-empty", "-m", f"work for {version}")
+        _git(repo, "checkout", "-q", "main")
+        _git(repo, "merge", "-q", "--no-ff", "dev", "-m", f'Merge dev into main: {version} "x"')
+        _git(repo, "branch", "-q", "-D", "dev")
+    _git(repo, "remote", "add", "origin", str(remote))
+    return repo, remote
+
+
+def test_push_tags_sends_each_tag(tmp_path: Path) -> None:
+    repo, remote = _repo_with_two_sprint_merges(tmp_path)
+    created = release.tag_merges(repo)
+    assert release.push_tags(repo, created) == []
+    assert _git(remote, "tag", "--list").split() == ["v0.1", "v0.2"]
+
+
+def test_a_workflow_refusal_is_reported_not_fatal(tmp_path: Path, monkeypatch, capsys) -> None:
+    repo, remote = _repo_with_two_sprint_merges(tmp_path)
+    real_git = release.git
+
+    def github(root: Path, *args: str) -> str:
+        if args[:2] == ("push", "origin") and args[2].endswith("v0.1"):
+            raise release.ReleaseError(
+                "git push: ! [remote rejected] v0.1 -> v0.1 (refusing to allow a GitHub App "
+                "to create or update workflow `.github/workflows/ci.yml` without `workflows` "
+                "permission)"
+            )
+        return real_git(root, *args)
+
+    monkeypatch.setattr(release, "git", github)
+    assert release.main(["tag-merges", "--push"], repo) == 0
+    out = capsys.readouterr().out
+    assert "tagged v0.2" in out
+    assert "::warning::v0.1 needs a personal push" in out
+    assert _git(remote, "tag", "--list").split() == ["v0.2"]
+    assert "v0.1" not in _git(repo, "tag", "--list").split()  # tried again next run
+
+
+def test_other_push_errors_still_fail(tmp_path: Path, monkeypatch) -> None:
+    repo, _ = _repo_with_two_sprint_merges(tmp_path)
+    real_git = release.git
+
+    def offline(root: Path, *args: str) -> str:
+        if args[0] == "push":
+            raise release.ReleaseError("git push: could not resolve host")
+        return real_git(root, *args)
+
+    monkeypatch.setattr(release, "git", offline)
+    with pytest.raises(release.ReleaseError, match="could not resolve host"):
+        release.push_tags(repo, release.tag_merges(repo))
