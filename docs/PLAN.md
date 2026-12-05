@@ -1,7 +1,7 @@
 # Rosie build plan (source of truth for nightly sessions)
 
 Model: agile, six 1-week sprints, one build session per night (11:31 PM to 3:30 AM IST).
-Started: **Nov 25, 2026**. Target: **v1.0 tagged Jan 5, 2027**.
+Started: **Nov 25, 2026**. v1.0 tagged Nov 29, 2026. Sprint 7 (v1.1) added Dec 5.
 Full design doc: https://claude.ai/artifact/3t85cRBHCQbzeY97eMX55X
 
 Rules for every night:
@@ -74,3 +74,13 @@ Status legend: `[x]` done, `[ ]` to do.
 - [x] Windows installer script, user guide, demo GIF
 - [x] Final tests: end to end in the terminal, on Telegram and in the browser; a whole day on a fake clock; release check (`docs/TESTING.md`)
 - [x] Merge, tag v1.0, walkthrough doc (`docs/WALKTHROUGH-v1.0.md`)
+
+## Sprint 7: One download (Dec 5) -> v1.1 "one download"
+Added after v1.0: Rosie worked, but getting the orb meant installing Rust and Node.js and
+building it on the laptop. This sprint makes every release downloadable from GitHub.
+- [x] `release.py notes`: GitHub release notes from the CHANGELOG section, links pinned to the tag
+- [ ] `release.py checksums`: SHA256SUMS.txt for the release files, and `verify`
+- [ ] Release workflow: orb installer (Windows runner) + wheel, published as a GitHub Release
+- [ ] `rosie update-check`: tells you when a newer release is out
+- [ ] `install-windows.ps1 -OrbFromRelease`: download + checksum the orb installer, no Rust/Node
+- [ ] Merge, tag v1.1, walkthrough doc (`docs/WALKTHROUGH-v1.1.md`), first GitHub Release
