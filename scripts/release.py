@@ -4,6 +4,11 @@
     python scripts/release.py bump 1.0.0      # write a new version into all of them
     python scripts/release.py check           # is this commit ready to tag?
     python scripts/release.py tag-merges      # tag sprint merges on main that have no tag
+    python scripts/release.py tag             # the tag name for the current version (v1.1)
+    python scripts/release.py title           # the release's name: v1.1 "one download"
+    python scripts/release.py notes           # GitHub release notes from CHANGELOG.md
+    python scripts/release.py checksums DIR   # write DIR/SHA256SUMS.txt for the release files
+    python scripts/release.py verify DIR      # check the files in DIR against it
 
 Rosie's version is written in seven files (Python package, orb page, Tauri shell and
 their lock files). `bump` changes all of them at once so they can't drift apart;
@@ -12,7 +17,8 @@ their lock files). `bump` changes all of them at once so they can't drift apart;
 - the files disagree on the version;
 - CHANGELOG.md has no section for it;
 - a relative link in a markdown file points at a file that doesn't exist;
-- docs/PLAN.md still has unchecked items (for the final 1.0 release only).
+- docs/PLAN.md has unchecked items in this release's sprint or an earlier one
+  (sprint releases only: v1.1 needs Sprint 1 to 7 done, not Sprint 8).
 
 `tag-merges` is what CI runs on every push to main (.github/workflows/tag.yml): each
 sprint merge commit, "Merge dev into main: v0.N ...", gets its tag `v0.N` if it has
@@ -25,6 +31,7 @@ nothing in Rosie imports it.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import subprocess
 import sys
@@ -167,9 +174,24 @@ def walkthrough_problems(version: str, root: Path = ROOT) -> list[str]:
     return []
 
 
-def unchecked_plan_items(root: Path = ROOT) -> list[str]:
-    text = (root / "docs" / "PLAN.md").read_text(encoding="utf-8")
-    return [line[len("- [ ] ") :] for line in text.splitlines() if line.startswith("- [ ] ")]
+def unchecked_plan_items(root: Path = ROOT, tag: str | None = None) -> list[str]:
+    """Unchecked `- [ ]` items in docs/PLAN.md, up to the end of `tag`'s sprint.
+
+    Sprint headings end with the release they lead to (`## Sprint 6: ... -> v1.0`),
+    so items in later sprints, planned but not started, don't hold this release
+    back. With no tag, or no heading naming it, every item counts.
+    """
+    lines = (root / "docs" / "PLAN.md").read_text(encoding="utf-8").splitlines()
+    if tag is not None:
+        heading = re.compile(rf"^## .*-> {re.escape(tag)}(\s|$)")
+        start = next((i for i, line in enumerate(lines) if heading.match(line)), None)
+        if start is not None:
+            end = next(
+                (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+                len(lines),
+            )
+            lines = lines[:end]
+    return [line[len("- [ ] ") :] for line in lines if line.startswith("- [ ] ")]
 
 
 def check(root: Path = ROOT) -> list[str]:
@@ -186,8 +208,121 @@ def check(root: Path = ROOT) -> list[str]:
         problems.append(f"CHANGELOG.md has no `## {tag_for(version)}` section")
     problems += walkthrough_problems(version, root)
     problems += broken_links(root)
-    if version.startswith("1.0."):
-        problems += [f"docs/PLAN.md not done: {item}" for item in unchecked_plan_items(root)]
+    if version.endswith(".0"):  # sprint releases; patch releases are fixes in between
+        unchecked = unchecked_plan_items(root, tag_for(version))
+        problems += [f"docs/PLAN.md not done: {item}" for item in unchecked]
+    return problems
+
+
+# -- release notes --------------------------------------------------------------------
+
+REPO = "renissshh/rosie"
+
+
+def changelog_section(version: str, root: Path = ROOT) -> str:
+    """The body of CHANGELOG.md's `## vX.Y ...` section for `version`, without its heading."""
+    text = (root / "CHANGELOG.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    tag = tag_for(version)
+    match = re.search(rf"^## {re.escape(tag)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if match is None:
+        raise ReleaseError(f"CHANGELOG.md has no `## {tag}` section")
+    return match.group(1).strip()
+
+
+def release_title(version: str, root: Path = ROOT) -> str:
+    """The release's name from its CHANGELOG heading: `v1.0 "chief of staff"` (no date)."""
+    text = (root / "CHANGELOG.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    tag = tag_for(version)
+    match = re.search(
+        rf"^## ({re.escape(tag)}\b[^\n]*?)(?:\s*\(\d{{4}}-\d\d-\d\d\))?\s*$", text, re.M
+    )
+    if match is None:
+        raise ReleaseError(f"CHANGELOG.md has no `## {tag}` section")
+    return match.group(1).strip()
+
+
+def release_notes(version: str, root: Path = ROOT, repo: str = REPO) -> str:
+    """Release notes for GitHub: the CHANGELOG section, with its relative links made absolute.
+
+    A link like `(docs/COACHES.md)` works inside the repo but not on a release page,
+    so it becomes a link to that file *at the release's tag*: the notes keep pointing
+    at the docs as they were when the release was made.
+    """
+    tag = tag_for(version)
+    body = changelog_section(version, root)
+
+    def absolute(match: re.Match[str]) -> str:
+        target = match.group(2)
+        if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.IGNORECASE) or target.startswith("#"):
+            return match.group(0)
+        return f"{match.group(1)}(https://github.com/{repo}/blob/{tag}/{target})"
+
+    body = re.sub(r"(!?\[[^\]]*\])\(([^)\s]+)\)", absolute, body)
+    install = (
+        "### Install on Windows\n\n"
+        "Download `SHA256SUMS.txt` and the files you want, check them (see the user guide), then "
+        f"follow [docs/USER-GUIDE.md](https://github.com/{repo}/blob/{tag}/docs/USER-GUIDE.md)."
+    )
+    return f"{body}\n\n{install}\n"
+
+
+# -- checksums ------------------------------------------------------------------------
+
+SUMS = "SHA256SUMS.txt"
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_checksums(folder: Path) -> Path:
+    """SHA256SUMS.txt for every file in `folder` (not sub-folders), sorted by name.
+
+    Same format as `sha256sum` ("<hash>  <name>"), so it can be checked on Linux
+    with `sha256sum -c` and on Windows with `verify` or PowerShell's Get-FileHash.
+    """
+    # sort by the exact name: Windows paths compare case-insensitively, and the file
+    # must come out the same on every OS
+    files = sorted(
+        (p for p in folder.iterdir() if p.is_file() and p.name != SUMS), key=lambda p: p.name
+    )
+    if not files:
+        raise ReleaseError(f"{folder}: no files to checksum")
+    out = folder / SUMS
+    lines = [f"{sha256(p)}  {p.name}\n" for p in files]
+    out.write_bytes("".join(lines).encode("utf-8"))  # LF on every OS, like sha256sum
+    return out
+
+
+def verify_checksums(folder: Path) -> list[str]:
+    """Problems with the files in `folder` against its SHA256SUMS.txt. Empty = all good.
+
+    Only files that are present are checked (you may download just the installer),
+    but at least one must be, and a name in the list may not leave the folder.
+    """
+    sums = folder / SUMS
+    if not sums.is_file():
+        return [f"{SUMS} not found in {folder}"]
+    problems, checked = [], 0
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        digest, sep, name = line.partition("  ")
+        if not sep or not re.fullmatch(r"[0-9a-f]{64}", digest) or Path(name).name != name:
+            problems.append(f"{SUMS}: bad line {line!r}")
+            continue
+        path = folder / name
+        if not path.is_file():
+            continue
+        checked += 1
+        if sha256(path) != digest:
+            problems.append(f"{name}: checksum does not match (download it again)")
+    if checked == 0 and not problems:
+        problems.append(f"none of the files in {SUMS} are in {folder}")
     return problems
 
 
@@ -217,9 +352,9 @@ def git(root: Path, *args: str) -> str:
     return result.stdout
 
 
-def tag_merges(root: Path = ROOT, ref: str = "HEAD", push: bool = False) -> list[str]:
+def tag_merges(root: Path = ROOT, ref: str = "HEAD") -> list[str]:
     """Create the missing sprint-merge tags (annotated, message = the merge subject).
-    With push=True they are pushed to origin too. Returns the tags created."""
+    Returns the tags created; `push_tags` sends them to origin."""
     existing = set(git(root, "tag", "--list").split())
     created = []
     for tag, commit, subject in merge_tags(git(root, "log", "--merges", "--format=%H %s", ref)):
@@ -227,9 +362,35 @@ def tag_merges(root: Path = ROOT, ref: str = "HEAD", push: bool = False) -> list
             continue
         git(root, "tag", "-a", tag, commit, "-m", subject)
         created.append(tag)
-    if push and created:
-        git(root, "push", "origin", *[f"refs/tags/{tag}" for tag in created])
     return created
+
+
+WORKFLOW_REFUSAL = "without `workflows` permission"
+ALREADY_THERE = "already exists"
+
+
+def push_tags(root: Path, tags: list[str]) -> list[str]:
+    """Push each tag on its own. Returns the tags GitHub refused for the `workflows` reason.
+
+    CI's own token may not push a tag on a commit whose workflow files differ from
+    today's (GitHub's rule, found on the v1.0 merge: v1.0 went through, the older
+    v0.1 to v0.5 were refused). Those can only be pushed with a personal login, so
+    they are reported rather than failing every later run; any other error still fails.
+    A tag that origin already has (the release workflow and the tag workflow both
+    run on a merge, and either may get there first) counts as pushed.
+    """
+    refused = []
+    for tag in tags:
+        try:
+            git(root, "push", "origin", f"refs/tags/{tag}")
+        except ReleaseError as exc:
+            if ALREADY_THERE in str(exc):
+                continue
+            if WORKFLOW_REFUSAL not in str(exc):
+                raise
+            git(root, "tag", "-d", tag)  # so the next run tries it again
+            refused.append(tag)
+    return refused
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
@@ -242,6 +403,14 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     tags_cmd = sub.add_parser("tag-merges", help="tag sprint merges that have no tag yet")
     tags_cmd.add_argument("--ref", default="HEAD", help="branch to look at (default HEAD)")
     tags_cmd.add_argument("--push", action="store_true", help="also push the new tags")
+    sub.add_parser("tag", help="print the tag name for the current version")
+    sub.add_parser("title", help="print the release's name from its CHANGELOG heading")
+    notes_cmd = sub.add_parser("notes", help="print GitHub release notes for this version")
+    notes_cmd.add_argument("--repo", default=REPO, help=f"owner/name (default {REPO})")
+    sums_cmd = sub.add_parser("checksums", help=f"write {SUMS} for the files in a folder")
+    sums_cmd.add_argument("folder", type=Path)
+    verify_cmd = sub.add_parser("verify", help=f"check downloaded files against {SUMS}")
+    verify_cmd.add_argument("folder", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "versions":
@@ -252,9 +421,34 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
             for path in bump(args.version, root):
                 print(f"updated {path}")
             return 0
+        if args.command == "tag":
+            print(tag_for(read_versions(root)[0][1]))
+            return 0
+        if args.command == "title":
+            print(release_title(read_versions(root)[0][1], root))
+            return 0
+        if args.command == "notes":
+            print(release_notes(read_versions(root)[0][1], root, args.repo), end="")
+            return 0
+        if args.command == "checksums":
+            print(f"wrote {write_checksums(args.folder)}")
+            return 0
+        if args.command == "verify":
+            bad = verify_checksums(args.folder)
+            print("\n".join(bad) if bad else "all files match " + SUMS)
+            return 1 if bad else 0
         if args.command == "tag-merges":
-            created = tag_merges(root, args.ref, args.push)
-            print("tagged " + ", ".join(created) if created else "every sprint merge has its tag")
+            created = tag_merges(root, args.ref)
+            refused = push_tags(root, created) if args.push else []
+            pushed = [t for t in created if t not in refused]
+            print("tagged " + ", ".join(pushed) if pushed else "no new tags pushed")
+            for tag in refused:
+                # ::warning:: shows up on the run's summary page in GitHub Actions
+                print(
+                    f"::warning::{tag} needs a personal push (GitHub's CI token may not tag "
+                    "commits with older workflow files): run "
+                    "`python scripts/release.py tag-merges --push` on your laptop"
+                )
             return 0
         problems = check(root)
     except ReleaseError as exc:

@@ -1,0 +1,128 @@
+name: release
+
+# Every version that reaches main becomes a GitHub Release with files you can download:
+# the orb's Windows installer (built here, on Windows, so the laptop needs no Rust or
+# Node.js), the Python package, and SHA256SUMS.txt to check them. A version that already
+# has a release is skipped, so pushes to main between releases do nothing.
+# The logic (tag name, notes, checksums) lives in scripts/release.py and is unit-tested;
+# decision: docs/decisions/0005-releases.md.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # create the tag and the release
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Is this version released yet?
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(python scripts/release.py tag)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "$tag is already released: nothing to do"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            python scripts/release.py check
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  orb:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ui/src-tauri
+      - name: Build the orb installer
+        working-directory: ui
+        run: |
+          npm ci
+          npm run tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orb
+          path: ui/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  package:
+    needs: plan
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the wheel and source package
+        run: |
+          python -m pip install build
+          python -m build --outdir dist
+      - name: The wheel installs and runs
+        run: |
+          python -m venv /tmp/try
+          /tmp/try/bin/pip install dist/*.whl
+          /tmp/try/bin/rosie --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, orb, package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tag-merges needs the history
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          python scripts/release.py checksums release
+          python scripts/release.py verify release
+          cat release/SHA256SUMS.txt
+      - name: Tag (if the tag workflow hasn't yet) and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python scripts/release.py tag-merges --push
+          git fetch --tags --force origin
+          python scripts/release.py notes > notes.md
+          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Rosie $(python scripts/release.py title)" --notes-file notes.md
