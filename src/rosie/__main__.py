@@ -501,6 +501,7 @@ def _parser() -> argparse.ArgumentParser:
     review.add_argument("--config", help="path to rosie.yaml")
     telegram = sub.add_parser("telegram", help="answer on Telegram from your phone")
     telegram.add_argument("--config", help="path to rosie.yaml")
+    sub.add_parser("update-check", help="is a newer Rosie released on GitHub?")
     return parser
 
 
@@ -550,6 +551,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = load_config(find_config(args.config))
         run_in_terminal(NightlyReview(task_store(config), vault_writer(config)), input, print)
         return 0
+    if args.command == "update-check":
+        from rosie import update
+
+        return update.run_update_check()
     if args.command == "telegram":
         return run_telegram(args.config)
     if args.command == "server":
