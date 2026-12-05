@@ -4,6 +4,8 @@
     python scripts/release.py bump 1.0.0      # write a new version into all of them
     python scripts/release.py check           # is this commit ready to tag?
     python scripts/release.py tag-merges      # tag sprint merges on main that have no tag
+    python scripts/release.py tag             # the tag name for the current version (v1.1)
+    python scripts/release.py notes           # GitHub release notes from CHANGELOG.md
 
 Rosie's version is written in seven files (Python package, orb page, Tauri shell and
 their lock files). `bump` changes all of them at once so they can't drift apart;
@@ -12,7 +14,8 @@ their lock files). `bump` changes all of them at once so they can't drift apart;
 - the files disagree on the version;
 - CHANGELOG.md has no section for it;
 - a relative link in a markdown file points at a file that doesn't exist;
-- docs/PLAN.md still has unchecked items (for the final 1.0 release only).
+- docs/PLAN.md has unchecked items in this release's sprint or an earlier one
+  (sprint releases only: v1.1 needs Sprint 1 to 7 done, not Sprint 8).
 
 `tag-merges` is what CI runs on every push to main (.github/workflows/tag.yml): each
 sprint merge commit, "Merge dev into main: v0.N ...", gets its tag `v0.N` if it has
@@ -167,9 +170,24 @@ def walkthrough_problems(version: str, root: Path = ROOT) -> list[str]:
     return []
 
 
-def unchecked_plan_items(root: Path = ROOT) -> list[str]:
-    text = (root / "docs" / "PLAN.md").read_text(encoding="utf-8")
-    return [line[len("- [ ] ") :] for line in text.splitlines() if line.startswith("- [ ] ")]
+def unchecked_plan_items(root: Path = ROOT, tag: str | None = None) -> list[str]:
+    """Unchecked `- [ ]` items in docs/PLAN.md, up to the end of `tag`'s sprint.
+
+    Sprint headings end with the release they lead to (`## Sprint 6: ... -> v1.0`),
+    so items in later sprints, planned but not started, don't hold this release
+    back. With no tag, or no heading naming it, every item counts.
+    """
+    lines = (root / "docs" / "PLAN.md").read_text(encoding="utf-8").splitlines()
+    if tag is not None:
+        heading = re.compile(rf"^## .*-> {re.escape(tag)}(\s|$)")
+        start = next((i for i, line in enumerate(lines) if heading.match(line)), None)
+        if start is not None:
+            end = next(
+                (i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")),
+                len(lines),
+            )
+            lines = lines[:end]
+    return [line[len("- [ ] ") :] for line in lines if line.startswith("- [ ] ")]
 
 
 def check(root: Path = ROOT) -> list[str]:
@@ -186,9 +204,50 @@ def check(root: Path = ROOT) -> list[str]:
         problems.append(f"CHANGELOG.md has no `## {tag_for(version)}` section")
     problems += walkthrough_problems(version, root)
     problems += broken_links(root)
-    if version.startswith("1.0."):
-        problems += [f"docs/PLAN.md not done: {item}" for item in unchecked_plan_items(root)]
+    if version.endswith(".0"):  # sprint releases; patch releases are fixes in between
+        unchecked = unchecked_plan_items(root, tag_for(version))
+        problems += [f"docs/PLAN.md not done: {item}" for item in unchecked]
     return problems
+
+
+# -- release notes --------------------------------------------------------------------
+
+REPO = "renissshh/rosie"
+
+
+def changelog_section(version: str, root: Path = ROOT) -> str:
+    """The body of CHANGELOG.md's `## vX.Y ...` section for `version`, without its heading."""
+    text = (root / "CHANGELOG.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    tag = tag_for(version)
+    match = re.search(rf"^## {re.escape(tag)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if match is None:
+        raise ReleaseError(f"CHANGELOG.md has no `## {tag}` section")
+    return match.group(1).strip()
+
+
+def release_notes(version: str, root: Path = ROOT, repo: str = REPO) -> str:
+    """Release notes for GitHub: the CHANGELOG section, with its relative links made absolute.
+
+    A link like `(docs/COACHES.md)` works inside the repo but not on a release page,
+    so it becomes a link to that file *at the release's tag*: the notes keep pointing
+    at the docs as they were when the release was made.
+    """
+    tag = tag_for(version)
+    body = changelog_section(version, root)
+
+    def absolute(match: re.Match[str]) -> str:
+        target = match.group(2)
+        if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.IGNORECASE) or target.startswith("#"):
+            return match.group(0)
+        return f"{match.group(1)}(https://github.com/{repo}/blob/{tag}/{target})"
+
+    body = re.sub(r"(!?\[[^\]]*\])\(([^)\s]+)\)", absolute, body)
+    install = (
+        "### Install on Windows\n\n"
+        "Download `SHA256SUMS.txt` and the files you want, check them (see the user guide), then "
+        f"follow [docs/USER-GUIDE.md](https://github.com/{repo}/blob/{tag}/docs/USER-GUIDE.md)."
+    )
+    return f"{body}\n\n{install}\n"
 
 
 # -- tags for sprint merges -----------------------------------------------------------
@@ -263,6 +322,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     tags_cmd = sub.add_parser("tag-merges", help="tag sprint merges that have no tag yet")
     tags_cmd.add_argument("--ref", default="HEAD", help="branch to look at (default HEAD)")
     tags_cmd.add_argument("--push", action="store_true", help="also push the new tags")
+    sub.add_parser("tag", help="print the tag name for the current version")
+    notes_cmd = sub.add_parser("notes", help="print GitHub release notes for this version")
+    notes_cmd.add_argument("--repo", default=REPO, help=f"owner/name (default {REPO})")
     args = parser.parse_args(argv)
     try:
         if args.command == "versions":
@@ -272,6 +334,12 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         if args.command == "bump":
             for path in bump(args.version, root):
                 print(f"updated {path}")
+            return 0
+        if args.command == "tag":
+            print(tag_for(read_versions(root)[0][1]))
+            return 0
+        if args.command == "notes":
+            print(release_notes(read_versions(root)[0][1], root, args.repo), end="")
             return 0
         if args.command == "tag-merges":
             created = tag_merges(root, args.ref)
