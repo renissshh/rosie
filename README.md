@@ -11,19 +11,20 @@ Rosie is a personal AI chief of staff that lives on a Windows laptop as a floati
 answers on Telegram from the phone, and keeps her own second brain in a separate
 Obsidian vault. Say "Hey Rosie" and she tells you what matters today.
 
-> Status: **v1.0 "chief of staff"** ([walkthrough](docs/WALKTHROUGH-v1.0.md)). All six sprints done; see [docs/PLAN.md](docs/PLAN.md) and the [changelog](CHANGELOG.md).
+> Status: **v1.1 "one download"** ([walkthrough](docs/WALKTHROUGH-v1.1.md)). Seven sprints done; see [docs/PLAN.md](docs/PLAN.md) and the [changelog](CHANGELOG.md). Download: [Releases](https://github.com/renissshh/rosie/releases).
 
 ![Rosie's orb going through its looks](docs/images/demo.gif)
 
 New here? Read the [user guide](docs/USER-GUIDE.md).
 
-## What she will do (v1.0)
+## What she does (v1.1)
 
 - Wake on "Hey Rosie" or Ctrl+Space and brief you: top 3 tasks, schedule, what's overdue
 - Remind you on the desktop or on Telegram, depending on where you are
 - Remember what you tell her, in her own vault (`rosie-vault`), never touching your notes
 - Coach study and training: log sessions, spot skipped subjects, track progression
 - Start automatically at login, with a "Day Ring" orb that shows your day at a glance
+- Install from a GitHub Release: the orb comes ready-built and checksummed; `rosie update-check` says when there's a newer one
 
 ## Design choices
 
@@ -37,6 +38,8 @@ New here? Read the [user guide](docs/USER-GUIDE.md).
 ## Try it
 
 First-time setup on Windows: [docs/SETUP-WINDOWS.md](docs/SETUP-WINDOWS.md), then `rosie doctor`.
+The orb app comes ready-built with every [release](https://github.com/renissshh/rosie/releases)
+(`scripts\install-windows.ps1 -OrbFromRelease` downloads and checks it for you).
 
 ```bash
 ollama pull qwen3:8b      # once
@@ -73,11 +76,14 @@ including the browser end-to-end tests: [docs/TESTING.md](docs/TESTING.md).
 Releasing: `python scripts/release.py bump X.Y.Z` writes the version into all seven files
 that carry it, and `python scripts/release.py check` must say "Ready to tag" (versions agree,
 a [CHANGELOG.md](CHANGELOG.md) section exists, the walkthrough exists and isn't marked
-`<!-- draft -->`, no broken doc links; for v1.0 the whole plan is done).
+`<!-- draft -->`, no broken doc links, the plan done up to this release's sprint).
 Tags are made by CI: on every push to `main`, `.github/workflows/tag.yml` gives each
 `Merge dev into main: v0.N` commit its `v0.N` tag if it has none.
 GitHub won't let CI's token tag v0.1 to v0.5 (their commits have older workflow files);
 `python scripts/release.py tag-merges --push` from your laptop makes those once.
+Every version that reaches `main` is then published by `.github/workflows/release.yml`
+as a GitHub Release (orb installer, wheel, SHA256SUMS.txt); see
+[decision 0005](docs/decisions/0005-releases.md).
 
 Configuration: copy `config/rosie.example.yaml` to `config/rosie.yaml` and `.env.example`
 to `.env`. Secrets live only in `.env`.

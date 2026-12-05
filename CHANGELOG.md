@@ -3,6 +3,19 @@
 One section per release tag. `python scripts/release.py check` refuses to tag a
 version that has no section here. Details for each release are in its walkthrough.
 
+## v1.1 "one download" (2026-12-05)
+
+- Every version on `main` becomes a GitHub Release: the orb's Windows installer (built by CI
+  on Windows), the Python wheel and source package, and `SHA256SUMS.txt`
+  ([decision 0005](docs/decisions/0005-releases.md)).
+- `install-windows.ps1 -OrbFromRelease`: download and checksum the orb instead of building
+  it, so the laptop needs no Rust or Node.js ([SETUP-WINDOWS.md](docs/SETUP-WINDOWS.md)).
+- `rosie update-check`: is a newer release out?
+- `release.py`: `notes`, `title`, `checksums`, `verify`; sprint releases are checked
+  against their own sprint in the plan.
+- CI builds the real orb installer on every push to `dev`.
+- [Walkthrough](docs/WALKTHROUGH-v1.1.md).
+
 ## v1.0 "chief of staff" (2026-11-29)
 
 - Study coach: timed sessions, weak-subject report, quizzes from your own notes ([COACHES.md](docs/COACHES.md)).
