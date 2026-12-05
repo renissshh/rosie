@@ -5,6 +5,7 @@
     python scripts/release.py check           # is this commit ready to tag?
     python scripts/release.py tag-merges      # tag sprint merges on main that have no tag
     python scripts/release.py tag             # the tag name for the current version (v1.1)
+    python scripts/release.py title           # the release's name: v1.1 "one download"
     python scripts/release.py notes           # GitHub release notes from CHANGELOG.md
     python scripts/release.py checksums DIR   # write DIR/SHA256SUMS.txt for the release files
     python scripts/release.py verify DIR      # check the files in DIR against it
@@ -228,6 +229,18 @@ def changelog_section(version: str, root: Path = ROOT) -> str:
     return match.group(1).strip()
 
 
+def release_title(version: str, root: Path = ROOT) -> str:
+    """The release's name from its CHANGELOG heading: `v1.0 "chief of staff"` (no date)."""
+    text = (root / "CHANGELOG.md").read_text(encoding="utf-8").replace("\r\n", "\n")
+    tag = tag_for(version)
+    match = re.search(
+        rf"^## ({re.escape(tag)}\b[^\n]*?)(?:\s*\(\d{{4}}-\d\d-\d\d\))?\s*$", text, re.M
+    )
+    if match is None:
+        raise ReleaseError(f"CHANGELOG.md has no `## {tag}` section")
+    return match.group(1).strip()
+
+
 def release_notes(version: str, root: Path = ROOT, repo: str = REPO) -> str:
     """Release notes for GitHub: the CHANGELOG section, with its relative links made absolute.
 
@@ -349,6 +362,7 @@ def tag_merges(root: Path = ROOT, ref: str = "HEAD") -> list[str]:
 
 
 WORKFLOW_REFUSAL = "without `workflows` permission"
+ALREADY_THERE = "already exists"
 
 
 def push_tags(root: Path, tags: list[str]) -> list[str]:
@@ -358,12 +372,16 @@ def push_tags(root: Path, tags: list[str]) -> list[str]:
     today's (GitHub's rule, found on the v1.0 merge: v1.0 went through, the older
     v0.1 to v0.5 were refused). Those can only be pushed with a personal login, so
     they are reported rather than failing every later run; any other error still fails.
+    A tag that origin already has (the release workflow and the tag workflow both
+    run on a merge, and either may get there first) counts as pushed.
     """
     refused = []
     for tag in tags:
         try:
             git(root, "push", "origin", f"refs/tags/{tag}")
         except ReleaseError as exc:
+            if ALREADY_THERE in str(exc):
+                continue
             if WORKFLOW_REFUSAL not in str(exc):
                 raise
             git(root, "tag", "-d", tag)  # so the next run tries it again
@@ -382,6 +400,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     tags_cmd.add_argument("--ref", default="HEAD", help="branch to look at (default HEAD)")
     tags_cmd.add_argument("--push", action="store_true", help="also push the new tags")
     sub.add_parser("tag", help="print the tag name for the current version")
+    sub.add_parser("title", help="print the release's name from its CHANGELOG heading")
     notes_cmd = sub.add_parser("notes", help="print GitHub release notes for this version")
     notes_cmd.add_argument("--repo", default=REPO, help=f"owner/name (default {REPO})")
     sums_cmd = sub.add_parser("checksums", help=f"write {SUMS} for the files in a folder")
@@ -400,6 +419,9 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
             return 0
         if args.command == "tag":
             print(tag_for(read_versions(root)[0][1]))
+            return 0
+        if args.command == "title":
+            print(release_title(read_versions(root)[0][1], root))
             return 0
         if args.command == "notes":
             print(release_notes(read_versions(root)[0][1], root, args.repo), end="")

@@ -94,6 +94,15 @@ jobs:
       - name: Rust tests
         working-directory: ui/src-tauri
         run: cargo test
+      - name: The installer builds (what release.yml publishes)
+        working-directory: ui
+        run: npm run tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orb-installer-${{ github.sha }}
+          path: ui/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 7
 
   server-image:
     runs-on: ubuntu-latest
