@@ -139,3 +139,27 @@ jobs:
           $data = (Join-Path $env:RUNNER_TEMP "Rosie") -replace '\\', '/'
           if (-not (Select-String -Path $config -SimpleMatch "data_dir: `"$data`"" -Quiet)) { throw "data_dir not written" }
           if (-not (Test-Path (Join-Path $env:RUNNER_TEMP "Rosie/rosie-vault/tasks"))) { throw "vault not created" }
+      - name: -OrbFromRelease checks the installer's checksum
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP "Rosie"
+          $rel = Join-Path $env:RUNNER_TEMP "fake-release"
+          New-Item -ItemType Directory -Force $rel | Out-Null
+          Set-Content (Join-Path $rel "Rosie_9.9.0_x64-setup.exe") "pretend installer"
+          python scripts/release.py checksums $rel
+          ./scripts/install-windows.ps1 -DataDir $data -SkipDoctor -OrbFromRelease -ReleaseFolder $rel -NoLaunch
+          Set-Content (Join-Path $rel "Rosie_9.9.0_x64-setup.exe") "tampered"
+          $failed = $false
+          try { ./scripts/install-windows.ps1 -DataDir $data -SkipDoctor -OrbFromRelease -ReleaseFolder $rel -NoLaunch }
+          catch { $failed = $_.Exception.Message -like "*does not match*" }
+          if (-not $failed) { throw "a tampered installer was accepted" }
+          if (Test-Path (Join-Path $rel "Rosie_9.9.0_x64-setup.exe")) { throw "tampered file not deleted" }
+      - name: -OrbFromRelease downloads the real latest release (once one exists)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) { Write-Host "no release yet: skipped"; exit 0 }
+          $data = Join-Path $env:RUNNER_TEMP "Rosie"
+          ./scripts/install-windows.ps1 -DataDir $data -SkipDoctor -OrbFromRelease -NoLaunch

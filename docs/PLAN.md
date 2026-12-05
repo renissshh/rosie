@@ -82,5 +82,5 @@ building it on the laptop. This sprint makes every release downloadable from Git
 - [x] `release.py checksums`: SHA256SUMS.txt for the release files, and `verify`
 - [x] Release workflow: orb installer (Windows runner) + wheel, published as a GitHub Release
 - [x] `rosie update-check`: tells you when a newer release is out
-- [ ] `install-windows.ps1 -OrbFromRelease`: download + checksum the orb installer, no Rust/Node
+- [x] `install-windows.ps1 -OrbFromRelease`: download + checksum the orb installer, no Rust/Node
 - [ ] Merge, tag v1.1, walkthrough doc (`docs/WALKTHROUGH-v1.1.md`), first GitHub Release
