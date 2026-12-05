@@ -285,7 +285,11 @@ def write_checksums(folder: Path) -> Path:
     Same format as `sha256sum` ("<hash>  <name>"), so it can be checked on Linux
     with `sha256sum -c` and on Windows with `verify` or PowerShell's Get-FileHash.
     """
-    files = sorted(p for p in folder.iterdir() if p.is_file() and p.name != SUMS)
+    # sort by the exact name: Windows paths compare case-insensitively, and the file
+    # must come out the same on every OS
+    files = sorted(
+        (p for p in folder.iterdir() if p.is_file() and p.name != SUMS), key=lambda p: p.name
+    )
     if not files:
         raise ReleaseError(f"{folder}: no files to checksum")
     out = folder / SUMS

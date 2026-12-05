@@ -433,6 +433,17 @@ def test_checksums_match_sha256sum_format(tmp_path: Path) -> None:
     assert b"\r\n" not in sums.read_bytes()
 
 
+def test_checksums_order_is_the_same_on_every_os(tmp_path: Path, monkeypatch) -> None:
+    folder = release_folder(tmp_path)
+    real_iterdir = Path.iterdir
+    # Windows lists and compares names ignoring case; force the "other" order
+    monkeypatch.setattr(Path, "iterdir", lambda self: reversed(list(real_iterdir(self))))
+    names = [
+        line.split("  ")[1] for line in release.write_checksums(folder).read_text().splitlines()
+    ]
+    assert names == sorted(names)  # "R" < "r": byte order, not case-folded
+
+
 def test_checksums_rewrite_skips_their_own_file(tmp_path: Path) -> None:
     folder = release_folder(tmp_path)
     release.write_checksums(folder)
