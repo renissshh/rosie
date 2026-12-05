@@ -10,7 +10,8 @@ for free (Ollama); a free cloud model is only a fallback.
 ## Install (once)
 
 [SETUP-WINDOWS.md](SETUP-WINDOWS.md): install Python, Git and Ollama, then run
-`scripts\install-windows.ps1`. Add `-Orb` to build the desktop app, `-Voice` for voice.
+`scripts\install-windows.ps1`. Add `-OrbFromRelease` to download the desktop app (or `-Orb`
+to build it yourself), `-Voice` for voice.
 
 ### Check a download
 

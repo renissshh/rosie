@@ -44,12 +44,19 @@ mkdir D:\Rosie
 git clone https://github.com/renissshh/rosie.git D:\Rosie\app
 cd D:\Rosie\app
 powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
-# add -Voice for the microphone and voices, -Orb to build the orb app (needs Rust + Node)
+# add -OrbFromRelease to download the orb app (checked against SHA256SUMS.txt),
+# -Voice for the microphone and voices, or -Orb to build the orb yourself (Rust + Node)
 ```
 
 It creates `.venv`, `config\rosie.yaml` (data on `D:\Rosie`) and `.env`, sets two user
 environment variables (`ROSIE_CONFIG`, `ROSIE_CORE`) so the orb can start Rosie at login,
 sets up rosie-vault and runs `rosie doctor`. No admin rights needed.
+
+With `-OrbFromRelease` it downloads the orb installer from the latest
+[GitHub Release](https://github.com/renissshh/rosie/releases) into `D:\Rosie\downloads`,
+checks its SHA-256, and starts it. The installer isn't code-signed (that costs money),
+so Windows may say "unknown publisher": choose **More info -> Run anyway**. A file that
+doesn't match its checksum is deleted, never run.
 
 **By hand**, if you prefer:
 

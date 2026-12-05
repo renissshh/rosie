@@ -24,6 +24,18 @@
 .PARAMETER Orb
     Also build the orb app (needs Rust and Node.js) and print where the installer is.
 
+.PARAMETER OrbFromRelease
+    Download the orb's installer from the latest GitHub Release instead of building it
+    (no Rust or Node.js needed), check it against the release's SHA256SUMS.txt, and start
+    it. Downloads go to <DataDir>\downloads\<tag>.
+
+.PARAMETER ReleaseFolder
+    With -OrbFromRelease: use a folder that already holds the installer and
+    SHA256SUMS.txt (downloaded by hand, or CI's test) instead of downloading.
+
+.PARAMETER NoLaunch
+    With -OrbFromRelease: check the installer but don't start it (CI uses this).
+
 .PARAMETER SkipDoctor
     Don't run `rosie doctor` at the end (CI uses this; Ollama isn't there).
 #>
@@ -31,6 +43,9 @@ param(
     [string]$DataDir = "D:\Rosie",
     [switch]$Voice,
     [switch]$Orb,
+    [switch]$OrbFromRelease,
+    [string]$ReleaseFolder,
+    [switch]$NoLaunch,
     [switch]$SkipDoctor
 )
 
@@ -53,6 +68,44 @@ function Find-Python {
         }
     }
     throw "Python 3.11 or newer not found. Install it: winget install -e --id Python.Python.3.12"
+}
+
+function Test-Download($Folder, $Name) {
+    # Same check as `release.py verify`: the file's SHA-256 must match its line in
+    # SHA256SUMS.txt. A mismatch deletes the file so a re-run downloads it again.
+    $sums = Join-Path $Folder "SHA256SUMS.txt"
+    if (-not (Test-Path $sums)) { throw "SHA256SUMS.txt not found in $Folder" }
+    $pattern = "^[0-9a-f]{64}  " + [regex]::Escape($Name) + "$"
+    $line = Get-Content $sums | Where-Object { $_ -match $pattern } | Select-Object -First 1
+    if (-not $line) { throw "$Name is not listed in SHA256SUMS.txt" }
+    $file = Join-Path $Folder $Name
+    $actual = (Get-FileHash -Algorithm SHA256 -Path $file).Hash.ToLowerInvariant()
+    if ($actual -ne $line.Substring(0, 64)) {
+        Remove-Item $file
+        throw "$Name does not match SHA256SUMS.txt, so it was deleted. Run this again to re-download."
+    }
+}
+
+function Get-OrbFromRelease {
+    if ($ReleaseFolder) {
+        $folder = $ReleaseFolder
+    } else {
+        $api = "https://api.github.com/repos/renissshh/rosie/releases/latest"
+        $release = Invoke-RestMethod -Uri $api -Headers @{ Accept = "application/vnd.github+json" }
+        $folder = Join-Path $DataDir "downloads\$($release.tag_name)"
+        New-Item -ItemType Directory -Force -Path $folder | Out-Null
+        $wanted = @($release.assets | Where-Object { $_.name -like "*-setup.exe" -or $_.name -eq "SHA256SUMS.txt" })
+        if ($wanted.Count -lt 2) { throw "release $($release.tag_name) has no orb installer" }
+        $ProgressPreference = "SilentlyContinue"  # the progress bar makes downloads much slower
+        foreach ($asset in $wanted) {
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile (Join-Path $folder $asset.name) -UseBasicParsing
+        }
+        Ok "downloaded $($release.tag_name) to $folder"
+    }
+    $setup = Get-ChildItem -Path $folder -Filter "*-setup.exe" | Select-Object -First 1
+    if (-not $setup) { throw "no *-setup.exe in $folder" }
+    Test-Download $folder $setup.Name
+    return $setup.FullName
 }
 
 Step "Python"
@@ -130,8 +183,17 @@ if ($Orb) {
     $setup = Get-ChildItem (Join-Path $Repo "ui\src-tauri\target\release\bundle\nsis") -Filter *.exe |
         Select-Object -First 1
     Ok "installer: $($setup.FullName) (run it once; Rosie then opens at login)"
+} elseif ($OrbFromRelease) {
+    $setup = Get-OrbFromRelease
+    Ok "checksum matches: $setup"
+    if ($NoLaunch) {
+        Note "not started (-NoLaunch). Run it once; Rosie then opens at login"
+    } else {
+        Start-Process -FilePath $setup
+        Ok "installer started (Windows may say 'unknown publisher': More info -> Run anyway)"
+    }
 } else {
-    Note "skipped. To build it: install Rust and Node.js, then run this script with -Orb"
+    Note "skipped. Add -OrbFromRelease to download it, or -Orb to build it (Rust + Node.js)"
 }
 
 Write-Host "`nDone. Talk to Rosie: $rosie chat" -ForegroundColor Green
