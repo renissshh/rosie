@@ -404,3 +404,78 @@ def test_main_tag_and_notes(tmp_path: Path, capsys) -> None:
     assert capsys.readouterr().out.strip() == release.tag_for(CURRENT)
     assert release.main(["notes"], root) == 0
     assert "SHA256SUMS.txt" in capsys.readouterr().out
+
+
+# -- checksums ------------------------------------------------------------------------
+
+
+def release_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "dist"
+    folder.mkdir()
+    (folder / "Rosie_1.1.0_x64-setup.exe").write_bytes(b"MZ fake installer")
+    (folder / "rosie-1.1.0-py3-none-any.whl").write_bytes(b"PK fake wheel")
+    (folder / "sub").mkdir()  # folders are not release files
+    return folder
+
+
+def test_checksums_match_sha256sum_format(tmp_path: Path) -> None:
+    import hashlib
+
+    folder = release_folder(tmp_path)
+    sums = release.write_checksums(folder)
+    lines = sums.read_bytes().decode().splitlines()
+    assert [line.split("  ")[1] for line in lines] == [
+        "Rosie_1.1.0_x64-setup.exe",
+        "rosie-1.1.0-py3-none-any.whl",
+    ]
+    assert lines[0].split("  ")[0] == hashlib.sha256(b"MZ fake installer").hexdigest()
+    assert b"\r\n" not in sums.read_bytes()
+
+
+def test_checksums_rewrite_skips_their_own_file(tmp_path: Path) -> None:
+    folder = release_folder(tmp_path)
+    release.write_checksums(folder)
+    assert "SHA256SUMS" not in release.write_checksums(folder).read_text()
+
+
+def test_checksums_of_an_empty_folder(tmp_path: Path) -> None:
+    with pytest.raises(release.ReleaseError, match="no files"):
+        release.write_checksums(tmp_path)
+
+
+def test_verify_passes_then_catches_a_changed_file(tmp_path: Path) -> None:
+    folder = release_folder(tmp_path)
+    release.write_checksums(folder)
+    assert release.verify_checksums(folder) == []
+    (folder / "rosie-1.1.0-py3-none-any.whl").write_bytes(b"tampered")
+    assert release.verify_checksums(folder) == [
+        "rosie-1.1.0-py3-none-any.whl: checksum does not match (download it again)"
+    ]
+
+
+def test_verify_accepts_a_partial_download(tmp_path: Path) -> None:
+    folder = release_folder(tmp_path)
+    release.write_checksums(folder)
+    (folder / "rosie-1.1.0-py3-none-any.whl").unlink()  # only the installer downloaded
+    assert release.verify_checksums(folder) == []
+    (folder / "Rosie_1.1.0_x64-setup.exe").unlink()
+    assert release.verify_checksums(folder) == [
+        "none of the files in SHA256SUMS.txt are in " + str(folder)
+    ]
+
+
+def test_verify_refuses_paths_and_junk(tmp_path: Path) -> None:
+    folder = release_folder(tmp_path)
+    (folder / "SHA256SUMS.txt").write_text(f"{'0' * 64}  ../evil.exe\nnot a line\n")
+    problems = release.verify_checksums(folder)
+    assert len(problems) == 2 and all("bad line" in p for p in problems)
+    assert release.verify_checksums(tmp_path) == [f"SHA256SUMS.txt not found in {tmp_path}"]
+
+
+def test_main_checksums_and_verify(tmp_path: Path, capsys) -> None:
+    folder = release_folder(tmp_path)
+    assert release.main(["checksums", str(folder)]) == 0
+    assert release.main(["verify", str(folder)]) == 0
+    assert "all files match" in capsys.readouterr().out
+    (folder / "Rosie_1.1.0_x64-setup.exe").write_bytes(b"x")
+    assert release.main(["verify", str(folder)]) == 1

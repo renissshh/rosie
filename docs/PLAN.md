@@ -79,7 +79,7 @@ Status legend: `[x]` done, `[ ]` to do.
 Added after v1.0: Rosie worked, but getting the orb meant installing Rust and Node.js and
 building it on the laptop. This sprint makes every release downloadable from GitHub.
 - [x] `release.py notes`: GitHub release notes from the CHANGELOG section, links pinned to the tag
-- [ ] `release.py checksums`: SHA256SUMS.txt for the release files, and `verify`
+- [x] `release.py checksums`: SHA256SUMS.txt for the release files, and `verify`
 - [ ] Release workflow: orb installer (Windows runner) + wheel, published as a GitHub Release
 - [ ] `rosie update-check`: tells you when a newer release is out
 - [ ] `install-windows.ps1 -OrbFromRelease`: download + checksum the orb installer, no Rust/Node
