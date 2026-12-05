@@ -12,6 +12,20 @@ for free (Ollama); a free cloud model is only a fallback.
 [SETUP-WINDOWS.md](SETUP-WINDOWS.md): install Python, Git and Ollama, then run
 `scripts\install-windows.ps1`. Add `-Orb` to build the desktop app, `-Voice` for voice.
 
+### Check a download
+
+Each release on GitHub ([Releases](https://github.com/renissshh/rosie/releases)) has a
+`SHA256SUMS.txt` next to its files. Put it in the same folder as what you downloaded and
+run, from your Rosie folder:
+
+```
+python scripts\release.py verify $HOME\Downloads
+```
+
+It checks only the files you have (the installer alone is fine) and says "all files
+match", or which one to download again. Without the repo: in PowerShell,
+`Get-FileHash Rosie_*-setup.exe` and compare the hash with its line in the file.
+
 ## Everyday use
 
 | You want to... | Do this |

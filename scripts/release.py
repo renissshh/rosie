@@ -6,6 +6,8 @@
     python scripts/release.py tag-merges      # tag sprint merges on main that have no tag
     python scripts/release.py tag             # the tag name for the current version (v1.1)
     python scripts/release.py notes           # GitHub release notes from CHANGELOG.md
+    python scripts/release.py checksums DIR   # write DIR/SHA256SUMS.txt for the release files
+    python scripts/release.py verify DIR      # check the files in DIR against it
 
 Rosie's version is written in seven files (Python package, orb page, Tauri shell and
 their lock files). `bump` changes all of them at once so they can't drift apart;
@@ -28,6 +30,7 @@ nothing in Rosie imports it.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import subprocess
 import sys
@@ -250,6 +253,62 @@ def release_notes(version: str, root: Path = ROOT, repo: str = REPO) -> str:
     return f"{body}\n\n{install}\n"
 
 
+# -- checksums ------------------------------------------------------------------------
+
+SUMS = "SHA256SUMS.txt"
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def write_checksums(folder: Path) -> Path:
+    """SHA256SUMS.txt for every file in `folder` (not sub-folders), sorted by name.
+
+    Same format as `sha256sum` ("<hash>  <name>"), so it can be checked on Linux
+    with `sha256sum -c` and on Windows with `verify` or PowerShell's Get-FileHash.
+    """
+    files = sorted(p for p in folder.iterdir() if p.is_file() and p.name != SUMS)
+    if not files:
+        raise ReleaseError(f"{folder}: no files to checksum")
+    out = folder / SUMS
+    lines = [f"{sha256(p)}  {p.name}\n" for p in files]
+    out.write_bytes("".join(lines).encode("utf-8"))  # LF on every OS, like sha256sum
+    return out
+
+
+def verify_checksums(folder: Path) -> list[str]:
+    """Problems with the files in `folder` against its SHA256SUMS.txt. Empty = all good.
+
+    Only files that are present are checked (you may download just the installer),
+    but at least one must be, and a name in the list may not leave the folder.
+    """
+    sums = folder / SUMS
+    if not sums.is_file():
+        return [f"{SUMS} not found in {folder}"]
+    problems, checked = [], 0
+    for line in sums.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        digest, sep, name = line.partition("  ")
+        if not sep or not re.fullmatch(r"[0-9a-f]{64}", digest) or Path(name).name != name:
+            problems.append(f"{SUMS}: bad line {line!r}")
+            continue
+        path = folder / name
+        if not path.is_file():
+            continue
+        checked += 1
+        if sha256(path) != digest:
+            problems.append(f"{name}: checksum does not match (download it again)")
+    if checked == 0 and not problems:
+        problems.append(f"none of the files in {SUMS} are in {folder}")
+    return problems
+
+
 # -- tags for sprint merges -----------------------------------------------------------
 
 MERGE_SUBJECT = re.compile(r"^Merge dev into main: (v\d+\.\d+(?:\.\d+)?)\b")
@@ -325,6 +384,10 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     sub.add_parser("tag", help="print the tag name for the current version")
     notes_cmd = sub.add_parser("notes", help="print GitHub release notes for this version")
     notes_cmd.add_argument("--repo", default=REPO, help=f"owner/name (default {REPO})")
+    sums_cmd = sub.add_parser("checksums", help=f"write {SUMS} for the files in a folder")
+    sums_cmd.add_argument("folder", type=Path)
+    verify_cmd = sub.add_parser("verify", help=f"check downloaded files against {SUMS}")
+    verify_cmd.add_argument("folder", type=Path)
     args = parser.parse_args(argv)
     try:
         if args.command == "versions":
@@ -341,6 +404,13 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         if args.command == "notes":
             print(release_notes(read_versions(root)[0][1], root, args.repo), end="")
             return 0
+        if args.command == "checksums":
+            print(f"wrote {write_checksums(args.folder)}")
+            return 0
+        if args.command == "verify":
+            bad = verify_checksums(args.folder)
+            print("\n".join(bad) if bad else "all files match " + SUMS)
+            return 1 if bad else 0
         if args.command == "tag-merges":
             created = tag_merges(root, args.ref)
             refused = push_tags(root, created) if args.push else []
