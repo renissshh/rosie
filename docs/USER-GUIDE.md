@@ -42,6 +42,7 @@ match", or which one to download again. Without the repo: in PowerShell,
 | See training progress | "how's my training?" |
 | Morning brief | Arrives at 07:30 (toast or Telegram); `rosie brief` any time |
 | Nightly review | Three questions at 22:00 on Telegram; `rosie review` in the terminal |
+| Check for a new version | `rosie update-check` (asks GitHub once; never on its own) |
 
 ## The orb
 
