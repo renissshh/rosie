@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -479,3 +480,65 @@ def test_main_checksums_and_verify(tmp_path: Path, capsys) -> None:
     assert "all files match" in capsys.readouterr().out
     (folder / "Rosie_1.1.0_x64-setup.exe").write_bytes(b"x")
     assert release.main(["verify", str(folder)]) == 1
+
+
+def test_a_tag_origin_already_has_counts_as_pushed(tmp_path: Path) -> None:
+    repo, remote = _repo_with_two_sprint_merges(tmp_path)
+    created = release.tag_merges(repo)
+    # the other workflow got there first, with its own tag object for v0.1
+    _git(repo, "push", "origin", "refs/tags/v0.1")
+    _git(remote, "tag", "-d", "v0.1")
+    _git(remote, "tag", "v0.1", _git(repo, "rev-list", "-n1", "v0.1").strip())
+    assert release.push_tags(repo, created) == []
+    assert _git(remote, "tag", "--list").split() == ["v0.1", "v0.2"]
+
+
+def test_release_title_drops_the_date(tmp_path: Path) -> None:
+    write_changelog(tmp_path)
+    assert release.release_title("1.1.0", tmp_path) == 'v1.1 "one download"'
+    assert release.release_title("1.0.0", tmp_path) == 'v1.0 "chief of staff"'
+    (tmp_path / "CHANGELOG.md").write_text("## v2.0\n", encoding="utf-8")
+    assert release.release_title("2.0.0", tmp_path) == "v2.0"
+    with pytest.raises(release.ReleaseError):
+        release.release_title("3.0.0", tmp_path)
+
+
+# -- the release workflow -------------------------------------------------------------
+
+
+def release_workflow() -> dict:
+    import yaml
+
+    return yaml.safe_load((ROOT / ".github" / "workflows" / "release.yml").read_text())
+
+
+def test_release_workflow_runs_on_main_and_can_write() -> None:
+    wf = release_workflow()
+    on = wf[True]  # YAML 1.1 reads the key `on` as True
+    assert on["push"]["branches"] == ["main"]
+    assert "workflow_dispatch" in on
+    assert wf["permissions"] == {"contents": "write"}
+
+
+def test_release_workflow_builds_the_orb_on_windows() -> None:
+    jobs = release_workflow()["jobs"]
+    assert jobs["orb"]["runs-on"] == "windows-latest"
+    steps = " ".join(str(step.get("run", "")) for step in jobs["orb"]["steps"])
+    assert "npm run tauri build" in steps
+    assert jobs["publish"]["needs"] == ["plan", "orb", "package"]
+    for job in ("orb", "package"):
+        assert jobs[job]["if"] == "needs.plan.outputs.publish == 'true'"
+
+
+def test_release_workflow_uses_the_tested_commands() -> None:
+    runs = " ".join(
+        str(step.get("run", ""))
+        for job in release_workflow()["jobs"].values()
+        for step in job["steps"]
+    )
+    commands = set(re.findall(r"scripts/release\.py ([a-z-]+)", runs))
+    assert commands == {"tag", "check", "checksums", "verify", "tag-merges", "notes", "title"}
+    for command in commands:  # every one is a real subcommand (exits 0 on --help)
+        with pytest.raises(SystemExit) as exit_:
+            release.main([command, "--help"])
+        assert exit_.value.code == 0
