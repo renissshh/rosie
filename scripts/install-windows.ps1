@@ -126,7 +126,11 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 } finally { Pop-Location }
 $rosie = Join-Path $Repo ".venv\Scripts\rosie.exe"
-Ok (& $rosie --version)
+# Run Rosie through the venv's python.exe, not rosie.exe: Windows 11 Smart App Control
+# blocks unsigned programs like pip's rosie.exe launcher, while python.exe is signed.
+function Invoke-Rosie { & $venvPython -m rosie @args }
+$rosieCommand = "$venvPython -m rosie"
+Ok (Invoke-Rosie --version)
 
 Step "Config"
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
@@ -157,13 +161,13 @@ Ok "ROSIE_CONFIG = $config"
 Ok "ROSIE_CORE   = $rosie"
 
 Step "rosie-vault"
-& $rosie vault
+Invoke-Rosie vault
 if ($LASTEXITCODE -ne 0) { Note "vault set up locally; git sync will retry later" } else { Ok "ready" }
 
 if (-not $SkipDoctor) {
     Step "Health check"
-    & $rosie doctor
-    if ($LASTEXITCODE -ne 0) { Note "fix the [fail] lines above (often: start Ollama), then run: $rosie doctor" }
+    Invoke-Rosie doctor
+    if ($LASTEXITCODE -ne 0) { Note "fix the [fail] lines above (often: start Ollama), then run: $rosieCommand doctor" }
 }
 
 Step "The orb"
@@ -189,11 +193,18 @@ if ($Orb) {
     if ($NoLaunch) {
         Note "not started (-NoLaunch). Run it once; Rosie then opens at login"
     } else {
-        Start-Process -FilePath $setup
-        Ok "installer started (Windows may say 'unknown publisher': More info -> Run anyway)"
+        try {
+            Start-Process -FilePath $setup
+            Ok "installer started (Windows may say 'unknown publisher': More info -> Run anyway)"
+        } catch {
+            # Smart App Control (or a company policy) blocks unsigned installers outright
+            Note "Windows blocked the orb installer ($($_.Exception.Message.Trim()))."
+            Note "Likely Smart App Control, which allows only signed apps. Rosie still works in"
+            Note "the terminal and on Telegram; see docs\SETUP-WINDOWS.md, 'Smart App Control'."
+        }
     }
 } else {
     Note "skipped. Add -OrbFromRelease to download it, or -Orb to build it (Rust + Node.js)"
 }
 
-Write-Host "`nDone. Talk to Rosie: $rosie chat" -ForegroundColor Green
+Write-Host "`nDone. Talk to Rosie: $rosieCommand chat" -ForegroundColor Green
