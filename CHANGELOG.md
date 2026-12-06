@@ -3,6 +3,12 @@
 One section per release tag. `python scripts/release.py check` refuses to tag a
 version that has no section here. Details for each release are in its walkthrough.
 
+## v1.1.1 (2026-12-06)
+
+- Installer runs Rosie through `python.exe -m rosie`, so Windows 11 Smart App Control
+  (which blocks pip's unsigned `rosie.exe`) no longer stops the install. A blocked orb
+  installer is explained instead of failing ([SETUP-WINDOWS.md](docs/SETUP-WINDOWS.md)).
+
 ## v1.1 "one download" (2026-12-05)
 
 - Every version on `main` becomes a GitHub Release: the orb's Windows installer (built by CI
