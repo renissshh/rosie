@@ -51,3 +51,16 @@ def test_the_installer_reads_release_py_checksums(tmp_path: Path) -> None:
 def test_downloads_stay_in_the_data_dir() -> None:
     # CLAUDE.md: runtime data lives under DataDir (D:\Rosie by default)
     assert '$folder = Join-Path $DataDir "downloads' in SCRIPT
+
+
+def test_rosie_runs_through_python_not_the_exe_launcher() -> None:
+    # Smart App Control blocks pip's unsigned rosie.exe; python.exe is signed.
+    assert "& $rosie" not in SCRIPT
+    assert "function Invoke-Rosie { & $venvPython -m rosie @args }" in SCRIPT
+    assert "Invoke-Rosie --version" in SCRIPT
+
+
+def test_a_blocked_orb_installer_is_explained_not_fatal() -> None:
+    assert re.search(r"try \{\s*Start-Process -FilePath \$setup", SCRIPT)
+    start = SCRIPT.index("Start-Process -FilePath $setup")
+    assert "Smart App Control" in SCRIPT[start:]

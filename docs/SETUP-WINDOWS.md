@@ -87,14 +87,30 @@ Leave `.env` empty for now; keys are only needed for the optional cloud fallback
 ## 5. Check and talk
 
 ```powershell
-.venv\Scripts\rosie doctor
-.venv\Scripts\rosie chat
+.venv\Scripts\python.exe -m rosie doctor
+.venv\Scripts\python.exe -m rosie chat
 ```
+
+(`.venv\Scripts\rosie.exe doctor` is the same thing, unless Smart App Control blocks it:
+see below.)
 
 `doctor` should print `All good`. Each `[fail]` line says what to fix, for example
 `run ollama serve` or `run ollama pull qwen3:8b`.
 
 Try: "what day is it?", "what's in my DBMS note?". Type `/exit` to leave.
+
+### Smart App Control
+
+Windows 11's Smart App Control lets only signed programs run. pip's small `rosie.exe`
+launcher and the orb installer aren't signed (a certificate costs money every year), so
+with it on you'll see *"An Application Control policy has blocked this file"*.
+
+- The core is fine: `python.exe` is signed, so run `.venv\Scripts\python.exe -m rosie ...`.
+  The installer already does this. Chat, reminders, the brief and Telegram all work.
+- The orb can't run while Smart App Control is on, and it has no "Run anyway". Turning it
+  off (Windows Security -> App & browser control -> Smart App Control) lets the orb run,
+  but Windows can only turn it back on by resetting the PC. Your choice; Rosie doesn't need
+  the orb to work.
 
 ## 6. Voice (optional, Sprint 4)
 
