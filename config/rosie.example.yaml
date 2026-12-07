@@ -59,6 +59,13 @@ web:
   enabled: true
   max_per_minute: 10
 
+# Apps Rosie may open when you ask ("open VS Code"). She asks you first, every time, and
+# can open nothing that isn't listed here (docs/HANDS.md). Name: program, or [program, args].
+apps:
+  notepad: notepad.exe
+  # vscode: "C:/Users/<you>/AppData/Local/Programs/Microsoft VS Code/Code.exe"
+  # obsidian: "C:/Users/<you>/AppData/Local/Programs/Obsidian/Obsidian.exe"
+
 # Always-on server (docs/SERVER.md). "server" = an always-on `rosie server` sends the
 # morning brief and nightly review, so this laptop doesn't.
 clock: here

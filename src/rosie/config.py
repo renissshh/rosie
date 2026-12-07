@@ -105,6 +105,21 @@ class RosieConfig(BaseModel):
     countdowns: list[Countdown] = Field(default_factory=list)  # shown on the Command Deck
     subjects: list[str] = Field(default_factory=list)  # for the study coach, e.g. [DBMS, OS]
     web: WebConfig = Field(default_factory=WebConfig)
+    # Apps Rosie may open (always asking first): name -> program path, or [program, args].
+    apps: dict[str, str | list[str]] = Field(default_factory=dict)
+
+    @field_validator("apps")
+    @classmethod
+    def _apps(cls, value: dict[str, str | list[str]]) -> dict[str, str | list[str]]:
+        names = [name.strip().lower() for name in value]
+        if any(not name for name in names) or len(set(names)) != len(names):
+            raise ValueError("app names must be non-empty and different (case doesn't count)")
+        for name, command in value.items():
+            parts = [command] if isinstance(command, str) else command
+            if not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+                raise ValueError(f"app '{name}' needs a program path")
+        return value
+
     # Which machine sends the morning brief and nightly review: "here", or "server" when
     # an always-on `rosie server` does it (then this laptop doesn't, so nothing doubles).
     clock: Literal["here", "server"] = "here"

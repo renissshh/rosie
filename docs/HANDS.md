@@ -7,6 +7,7 @@ Sprint 8 gives Rosie tools for the actions you allowed on Nov 25
 | --- | --- | --- |
 | `web_search` | `web.search: allow` | Searches the web and gives Rosie titles, links and snippets |
 | `read_webpage` | `web.search: allow` | Reads one public page as plain text (for example a search result) |
+| `open_app` | `pc.open_app: ask` | Opens an app from your `apps:` list, after you say yes |
 
 ## Web search
 
@@ -52,3 +53,25 @@ Known limit: the name is looked up once by Rosie and again by the HTTP client. A
 that changes its address between the two lookups (DNS rebinding) could slip through. For
 a personal assistant that only reads pages, that's an accepted risk; the fix would be
 connecting to the checked address directly.
+
+## Opening apps
+
+"Open VS Code", "open Obsidian". List the apps in `config/rosie.yaml`:
+
+```yaml
+apps:
+  notepad: notepad.exe                       # on PATH: just the name
+  vscode: "C:/Users/<you>/AppData/Local/Programs/Microsoft VS Code/Code.exe"
+  notes: ["C:/Windows/notepad.exe", "D:/Rosie/scratch.txt"]   # program + fixed arguments
+```
+
+- **Allowlist only.** The model is given your app *names* as the only allowed values. It
+  never supplies a path, a command or an argument, so "open cmd" or a name with `;` in it
+  is refused before anything runs.
+- **No shell.** The program is started directly (`subprocess.Popen` with a list), detached
+  so it stays open after Rosie stops.
+- **Asks every time**, in the terminal, the Command Deck or Telegram:
+  `Rosie wants to open one of the user's allowlisted apps ...: open_app(name='vscode')`. The tool's tier is `system`, so even `pc.open_app: allow` in
+  permissions.yaml would still ask.
+- **No apps listed, no tool**: the model isn't told it can open anything.
+- A wrong path gives a clear error ("doesn't exist; fix the path in rosie.yaml").
