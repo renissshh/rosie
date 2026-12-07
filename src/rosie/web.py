@@ -1,23 +1,30 @@
-"""Web search for Rosie: free, keyless, and only when a reply needs it.
+"""Web search and page reading for Rosie: free, keyless, and only when a reply needs it.
 
     web_search("DBMS normalization 3NF example")
+    read_webpage("https://en.wikipedia.org/wiki/Third_normal_form")
 
 Uses DuckDuckGo's HTML results page (https://html.duckduckgo.com/html/), which needs no
 account or API key, so it stays free like the rest of Rosie. The page is parsed with the
 standard library's HTMLParser; nothing is scraped beyond the result list.
 
 Limits, so a looping model can't hammer anyone:
-- at most `web.max_per_minute` searches a minute (default 10), shared by all chats;
-- at most 8 results per search, each snippet cut to 300 characters.
+- at most `web.max_per_minute` searches and page reads a minute (default 10), shared;
+- at most 8 results per search, each snippet cut to 300 characters;
+- a page is read only over http(s), only from public addresses (never localhost, the
+  router or anything else on the home network), at most 2 MB, given back as at most
+  12,000 characters of plain text.
 
 Permission: the `web.search` action in config/permissions.yaml (the user chose "allow").
 """
 
 from __future__ import annotations
 
+import ipaddress
+import socket
+from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import httpx
 
@@ -28,6 +35,10 @@ SEARCH_URL = "https://html.duckduckgo.com/html/"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Rosie personal assistant"
 MAX_RESULTS = 8
 MAX_SNIPPET = 300
+MAX_PAGE_BYTES = 2_000_000
+MAX_PAGE_CHARS = 12_000  # same budget as a vault note: safe for an 8B model
+MAX_REDIRECTS = 5
+TEXT_TYPES = {"text/html", "application/xhtml+xml", "text/plain"}
 
 
 @dataclass(frozen=True)
@@ -149,7 +160,163 @@ def format_results(query: str, results: list[SearchResult]) -> str:
     return "\n".join(lines)
 
 
-def register_web_tools(registry: ToolRegistry, search: WebSearch) -> None:
+# ---- reading one page -------------------------------------------------------------
+
+Resolver = Callable[[str], list[str]]
+
+
+def resolve_host(host: str) -> list[str]:
+    """Every address a host name resolves to (IPv4 and IPv6)."""
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError) as exc:
+        raise ToolError(f"couldn't find the site '{host}'") from exc
+    return sorted({str(info[4][0]) for info in infos})
+
+
+def check_public_url(url: str, resolve: Resolver = resolve_host) -> str:
+    """Refuse anything but http(s) links to public internet addresses.
+
+    The model chooses the link, and a page it read could suggest one, so this stops it
+    from reaching the PC itself (Ollama on localhost, the orb bridge) or the home network
+    (the router's admin page). Every address the name resolves to must be public.
+    """
+    parsed = urlparse(url.strip())
+    if parsed.scheme not in {"http", "https"}:
+        raise ToolError("only http:// and https:// links can be read")
+    if not parsed.hostname:
+        raise ToolError("that link has no site name")
+    if parsed.username or parsed.password:
+        raise ToolError("links with a user name or password in them are not read")
+    host = parsed.hostname
+    try:
+        addresses = [str(ipaddress.ip_address(host))]
+    except ValueError:
+        addresses = resolve(host)
+    for address in addresses:
+        ip = ipaddress.ip_address(address.split("%")[0])  # drop an IPv6 zone like %eth0
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped  # ::ffff:127.0.0.1 is 127.0.0.1 (Python 3.11 misses this)
+        if not ip.is_global or ip.is_multicast:
+            raise ToolError(
+                f"'{host}' is a private or local address; Rosie only reads public sites"
+            )
+    return url.strip()
+
+
+_SKIP_TAGS = {"script", "style", "noscript", "svg", "template", "nav", "footer", "form", "iframe"}
+_BLOCK_TAGS = {
+    "p", "div", "br", "li", "ul", "ol", "tr", "table", "section", "article", "main",
+    "header", "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "dd", "dt",
+}  # fmt: skip
+
+
+class _TextParser(HTMLParser):
+    """HTML -> readable text: drops scripts, styles and menus; keeps paragraph breaks."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.title = ""
+        self._skip = 0
+        self._in_title = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+        if tag in {"h1", "h2", "h3"} and not self._skip:
+            self.parts.append("# ")
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip = max(0, self._skip - 1)
+        elif tag == "title":
+            self._in_title = False
+        elif tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self.title += data
+        elif not self._skip:
+            self.parts.append(data)
+
+
+def html_to_text(html: str) -> tuple[str, str]:
+    """(title, text) of an HTML page."""
+    parser = _TextParser()
+    parser.feed(html)
+    parser.close()
+    lines = (" ".join(line.split()) for line in "".join(parser.parts).splitlines())
+    text = "\n".join(line for line in lines if line and line != "#")
+    return _clean(parser.title), text
+
+
+class PageReader:
+    def __init__(
+        self,
+        http: httpx.Client,
+        limiter: RateLimiter | None = None,
+        resolve: Resolver = resolve_host,
+    ) -> None:
+        self.http = http  # must not follow redirects itself: each hop is checked here
+        self.limiter = limiter or RateLimiter(10, 60.0)
+        self.resolve = resolve
+
+    def _fetch(self, url: str) -> tuple[str, str, bytes]:
+        """(final url, content type, body) after checking every redirect hop."""
+        for _ in range(MAX_REDIRECTS + 1):
+            check_public_url(url, self.resolve)
+            try:
+                with self.http.stream("GET", url, headers={"User-Agent": USER_AGENT}) as resp:
+                    if resp.is_redirect and "location" in resp.headers:
+                        url = urljoin(url, resp.headers["location"])
+                        continue
+                    if resp.status_code != 200:
+                        raise ToolError(f"the site answered {resp.status_code}")
+                    kind = resp.headers.get("content-type", "").split(";")[0].strip().lower()
+                    if kind not in TEXT_TYPES:
+                        raise ToolError(f"that link is not a web page ({kind or 'unknown type'})")
+                    body = bytearray()
+                    for chunk in resp.iter_bytes():
+                        body.extend(chunk)
+                        if len(body) > MAX_PAGE_BYTES:
+                            break
+                    return url, kind, bytes(body[:MAX_PAGE_BYTES])
+            except httpx.HTTPError as exc:
+                raise ToolError(f"couldn't load the page ({exc.__class__.__name__})") from exc
+        raise ToolError(f"that link redirects more than {MAX_REDIRECTS} times")
+
+    def read(self, url: str) -> str:
+        check_public_url(url, self.resolve)  # refuse before spending the rate limit
+        if not self.limiter.allow():
+            wait = round(self.limiter.retry_after())
+            raise ToolError(f"too many web requests this minute; try again in {wait} s")
+        final, kind, body = self._fetch(url.strip())
+        raw = body.decode("utf-8", errors="replace")
+        if kind == "text/plain":
+            title, text = "", raw.strip()
+        else:
+            title, text = html_to_text(raw)
+        if not text:
+            raise ToolError("that page has no readable text (it may need JavaScript)")
+        if len(text) > MAX_PAGE_CHARS:
+            text = text[:MAX_PAGE_CHARS] + "\n\n[... page truncated]"
+        heading = f"# {title}\n" if title else ""
+        return f"{heading}Source: {final}\n\n{text}"
+
+
+def register_web_tools(
+    registry: ToolRegistry, search: WebSearch, reader: PageReader | None = None
+) -> None:
     @registry.tool(
         "web_search",
         "Search the web. Use for current facts, news, docs or anything not in the vaults. "
@@ -170,3 +337,21 @@ def register_web_tools(registry: ToolRegistry, search: WebSearch) -> None:
     )
     def _web_search(query: str, max_results: int = 5) -> str:
         return format_results(query, search.search(query, max_results))
+
+    if reader is None:
+        return
+
+    @registry.tool(
+        "read_webpage",
+        "Read one public web page as plain text, e.g. a link from web_search. "
+        "Cite the link you read.",
+        tier="read",
+        action="web.search",
+        parameters={
+            "type": "object",
+            "properties": {"url": {"type": "string", "description": "An http(s) link"}},
+            "required": ["url"],
+        },
+    )
+    def _read_webpage(url: str) -> str:
+        return reader.read(url)

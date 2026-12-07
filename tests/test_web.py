@@ -12,8 +12,11 @@ from rosie.safety import PermissionPolicy, SafetyGate
 from rosie.tools import ToolError, ToolRegistry
 from rosie.web import (
     SEARCH_URL,
+    PageReader,
     WebSearch,
+    check_public_url,
     format_results,
+    html_to_text,
     parse_results,
     register_web_tools,
 )
@@ -136,3 +139,150 @@ def test_registry_has_web_search_unless_disabled(tmp_path) -> None:
     assert "web_search" in build_registry(RosieConfig(data_dir=tmp_path)).names()
     off = RosieConfig(data_dir=tmp_path, web=WebConfig(enabled=False))
     assert "web_search" not in build_registry(off).names()
+
+
+# ---- read_webpage -----------------------------------------------------------------
+
+ARTICLE = """<html><head><title>Third normal form - Wikipedia</title>
+<style>body {color: red}</style><script>track()</script></head>
+<body><nav>Main menu Home About</nav>
+<h1>Third normal form</h1>
+<p>Third normal form (3NF) is a database schema design approach.</p>
+<p>It was defined in 1971 by <a href="/wiki/Codd">Edgar F. Codd</a>.<br>Second line.</p>
+<footer>Privacy policy</footer></body></html>"""
+
+
+def public(host: str) -> list[str]:
+    return {"en.wikipedia.org": ["208.80.154.224"], "router.home": ["192.168.1.1"]}.get(
+        host, ["93.184.216.34"]
+    )
+
+
+def site(routes: dict[str, httpx.Response], seen: list | None = None) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(str(request.url))
+        return routes.get(str(request.url), httpx.Response(404))
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def html(body: str = ARTICLE) -> httpx.Response:
+    return httpx.Response(200, text=body, headers={"content-type": "text/html; charset=utf-8"})
+
+
+WIKI = "https://en.wikipedia.org/wiki/3NF"
+
+
+def test_html_to_text_keeps_content_and_drops_chrome() -> None:
+    title, text = html_to_text(ARTICLE)
+    assert title == "Third normal form - Wikipedia"
+    assert text.splitlines() == [
+        "# Third normal form",
+        "Third normal form (3NF) is a database schema design approach.",
+        "It was defined in 1971 by Edgar F. Codd.",
+        "Second line.",
+    ]
+    for junk in ("track()", "color: red", "Main menu", "Privacy policy"):
+        assert junk not in text
+
+
+def test_read_returns_title_source_and_text() -> None:
+    reader = PageReader(site({WIKI: html()}), resolve=public)
+    page = reader.read(WIKI)
+    assert page.startswith("# Third normal form - Wikipedia\nSource: " + WIKI + "\n\n")
+    assert "defined in 1971" in page
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///C:/Users/renis/secrets.txt",
+        "ftp://example.com/x",
+        "http://localhost:11434/api/tags",  # Ollama on this PC
+        "http://127.0.0.1:8765/",  # the orb bridge
+        "http://[::1]/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://192.168.1.1/admin",  # the router
+        "http://10.0.0.5/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://router.home/",  # a name that resolves to the home network
+        "https://user:pass@example.com/",
+        "https:///nohost",
+    ],
+)
+def test_private_or_odd_links_are_refused(url: str) -> None:
+    def resolve(host: str) -> list[str]:
+        return ["127.0.0.1"] if host == "localhost" else public(host)
+
+    with pytest.raises(ToolError):
+        check_public_url(url, resolve)
+
+
+def test_every_redirect_hop_is_checked() -> None:
+    seen: list[str] = []
+    routes = {
+        WIKI: httpx.Response(302, headers={"location": "/wiki/Moved"}),
+        "https://en.wikipedia.org/wiki/Moved": httpx.Response(
+            301, headers={"location": "http://192.168.1.1/admin"}
+        ),
+    }
+    reader = PageReader(site(routes, seen), resolve=public)
+    with pytest.raises(ToolError, match="private or local"):
+        reader.read(WIKI)
+    assert seen == [WIKI, "https://en.wikipedia.org/wiki/Moved"]  # router never asked
+
+
+def test_a_good_redirect_is_followed_and_reported() -> None:
+    routes = {
+        WIKI: httpx.Response(301, headers={"location": "https://en.wikipedia.org/wiki/New"}),
+        "https://en.wikipedia.org/wiki/New": html(),
+    }
+    page = PageReader(site(routes), resolve=public).read(WIKI)
+    assert "Source: https://en.wikipedia.org/wiki/New" in page
+
+
+def test_redirect_loops_stop() -> None:
+    loop = {WIKI: httpx.Response(302, headers={"location": WIKI})}
+    with pytest.raises(ToolError, match="redirects more than 5"):
+        PageReader(site(loop), resolve=public).read(WIKI)
+
+
+def test_non_pages_errors_and_empty_pages() -> None:
+    pdf = httpx.Response(200, content=b"%PDF", headers={"content-type": "application/pdf"})
+    reader = PageReader(site({WIKI: pdf}), resolve=public)
+    with pytest.raises(ToolError, match="not a web page \\(application/pdf\\)"):
+        reader.read(WIKI)
+    with pytest.raises(ToolError, match="answered 404"):
+        PageReader(site({}), resolve=public).read(WIKI)
+    empty = html("<html><body><script>app()</script></body></html>")
+    with pytest.raises(ToolError, match="needs? JavaScript|no readable text"):
+        PageReader(site({WIKI: empty}), resolve=public).read(WIKI)
+
+
+def test_plain_text_and_size_caps() -> None:
+    txt = httpx.Response(200, text="hello\n" * 5000, headers={"content-type": "text/plain"})
+    page = PageReader(site({WIKI: txt}), resolve=public).read(WIKI)
+    assert page.startswith("Source: ")
+    assert page.endswith("[... page truncated]")
+    assert len(page) < 12_200
+
+    huge = html("<p>" + "a" * 3_000_000 + "</p>")
+    assert PageReader(site({WIKI: huge}), resolve=public).read(WIKI).endswith("truncated]")
+
+
+def test_refused_links_do_not_use_up_the_rate_limit() -> None:
+    clock = [0.0]
+    limiter = RateLimiter(1, 60.0, clock=lambda: clock[0])
+    reader = PageReader(site({WIKI: html()}), limiter, resolve=public)
+    with pytest.raises(ToolError):
+        reader.read("http://127.0.0.1/")
+    assert reader.read(WIKI)
+    with pytest.raises(ToolError, match="too many web requests"):
+        reader.read(WIKI)
+
+
+def test_read_webpage_tool_registered_with_web_search(tmp_path) -> None:
+    registry = build_registry(RosieConfig(data_dir=tmp_path))
+    tool = registry.get("read_webpage")
+    assert tool.action == "web.search" and tool.tier == "read"

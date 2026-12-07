@@ -90,7 +90,7 @@ Added after v1.1, from the permissions you chose on Nov 25: `web.search` is "all
 `pc.open_app` / `pc.run_script` are "ask", but Rosie had no tool for any of them yet.
 This sprint gives her those hands, all free and local, all through the safety gate.
 - [x] `web_search` tool: DuckDuckGo HTML results, no key, rate-limited (`docs/HANDS.md`)
-- [ ] `read_webpage` tool: one page as plain text; http(s) only, private addresses refused
+- [x] `read_webpage` tool: one page as plain text; http(s) only, private addresses refused
 - [ ] `open_app` tool: apps you list in `rosie.yaml` only, asks first (`pc.open_app`)
 - [ ] `run_script` tool: scripts you list only, no shell, timeout, asks first (`pc.run_script`)
 - [ ] Calendar, read only: today's events from an iCal address in the brief and on request **[needs you: secret iCal address in .env]**
