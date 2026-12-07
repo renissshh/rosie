@@ -39,7 +39,7 @@ from rosie.context import ContextBuilder
 from rosie.llm import LLMError
 from rosie.memory import FactStore, register_memory_tools
 from rosie.notify import DesktopNotifier, Router
-from rosie.pc import AppLauncher, register_app_tool
+from rosie.pc import AppLauncher, Script, ScriptRunner, register_app_tool, register_script_tool
 from rosie.prompt import now_in
 from rosie.quiz import register_quiz_tool
 from rosie.ratelimit import RateLimiter
@@ -95,6 +95,8 @@ def build_registry(config: RosieConfig, reminders: Reminders | None = None) -> T
     if config.web.enabled:
         register_web_tools(registry, *web_tools(config))
     register_app_tool(registry, AppLauncher(config.apps))
+    scripts = {n: Script(s.command, s.cwd, s.timeout_s) for n, s in config.scripts.items()}
+    register_script_tool(registry, ScriptRunner(scripts))
     return registry
 
 

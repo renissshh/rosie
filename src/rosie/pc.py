@@ -1,27 +1,39 @@
-"""Rosie's hands on the PC: open the apps you list in rosie.yaml, and nothing else.
+"""Rosie's hands on the PC: open the apps and run the scripts you list in rosie.yaml,
+and nothing else.
 
     apps:
       vscode: "C:/Users/renis/AppData/Local/Programs/Microsoft VS Code/Code.exe"
       notepad: notepad.exe
       obsidian: ["C:/Users/renis/AppData/Local/Programs/Obsidian/Obsidian.exe"]
+    scripts:
+      backup-notes:
+        command: ["powershell", "-NoProfile", "-File", "D:/Rosie/scripts/backup.ps1"]
+        timeout_s: 120
 
 How it stays safe (docs/HANDS.md):
 - Allowlist only. The model picks a *name* from your list (the tool's schema lists them
   as an enum); it never gives a path, a command or arguments.
+- Scripts run with a time limit (killed when it passes) and only the end of their
+  output comes back, so a stuck or chatty script can't hang or flood Rosie.
 - No shell. The program is started directly with its argument list, so nothing in a name
   can be read as a command.
-- Asks first. The tool's tier is "system" and its action `pc.open_app` is "ask" in
+- Asks first. The tools' tier is "system" and `pc.open_app` / `pc.run_script` are "ask" in
   config/permissions.yaml, so you say yes every time (and "system" can never be lowered
   to "allow" by editing the YAML).
-- With no apps listed, the tool isn't offered to the model at all.
+- With nothing listed, the tool isn't offered to the model at all.
 """
 
 from __future__ import annotations
 
+import contextlib
+import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from rosie.tools import ToolError, ToolRegistry
@@ -106,3 +118,133 @@ def register_app_tool(registry: ToolRegistry, launcher: AppLauncher) -> None:
     )
     def _open_app(name: str) -> str:
         return launcher.open(name)
+
+
+# ---- scripts ------------------------------------------------------------------------
+
+MAX_OUTPUT_CHARS = 3_000  # the end of the output is what usually matters
+
+
+@dataclass(frozen=True)
+class Script:
+    command: list[str]
+    cwd: Path | None = None
+    timeout_s: float = 60.0
+
+
+@dataclass(frozen=True)
+class RunResult:
+    exit_code: int | None  # None: stopped at the time limit
+    output: str
+    seconds: float
+
+
+def kill_tree(process: subprocess.Popen) -> None:
+    """Stop a script and everything it started.
+
+    Killing only the script would leave its children holding the output pipe open, and
+    reading the output would then wait for them (a .ps1 that starts another program).
+    """
+    if sys.platform == "win32":
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)  # the script leads its own group
+    process.kill()
+
+
+def run_process(script: Script) -> RunResult:
+    """Run without a shell, collect stdout and stderr together, stop at the time limit."""
+    started = time.monotonic()
+    kwargs: dict = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
+    else:
+        kwargs["start_new_session"] = True
+    with subprocess.Popen(  # argv comes only from the user's own allowlist
+        script.command,
+        cwd=script.cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        **kwargs,
+    ) as process:
+        try:
+            output, _ = process.communicate(timeout=script.timeout_s)
+        except subprocess.TimeoutExpired:
+            kill_tree(process)
+            output, _ = process.communicate()
+            return RunResult(None, output or "", time.monotonic() - started)
+    return RunResult(process.returncode, output or "", time.monotonic() - started)
+
+
+def tail(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    return "[... earlier output cut]\n" + text[-limit:]
+
+
+class ScriptRunner:
+    def __init__(
+        self, scripts: Mapping[str, Script], run: Callable[[Script], RunResult] = run_process
+    ):
+        self.scripts = {name.strip().lower(): s for name, s in scripts.items()}
+        self.run = run
+
+    def names(self) -> list[str]:
+        return sorted(self.scripts)
+
+    def start(self, name: str) -> str:
+        key = name.strip().lower()
+        if key not in self.scripts:
+            allowed = ", ".join(self.names()) or "none"
+            raise ToolError(f"'{name}' isn't in your scripts list (rosie.yaml). Allowed: {allowed}")
+        script = self.scripts[key]
+        program, *args = script.command
+        if script.cwd is not None and not script.cwd.is_dir():
+            raise ToolError(f"{key}: folder {script.cwd} doesn't exist; fix it in rosie.yaml")
+        resolved = Script([find_program(program), *args], script.cwd, script.timeout_s)
+        try:
+            result = self.run(resolved)
+        except OSError as exc:
+            raise ToolError(f"couldn't start {key}: {exc.strerror or exc}") from exc
+        if result.exit_code is None:
+            status = f"{key} was stopped after its {script.timeout_s:g} s limit"
+        elif result.exit_code == 0:
+            status = f"{key} finished OK in {result.seconds:.1f} s"
+        else:
+            status = f"{key} failed (exit code {result.exit_code}) after {result.seconds:.1f} s"
+        output = tail(result.output)
+        return f"{status}.\n{output}" if output else f"{status}, no output."
+
+
+def register_script_tool(registry: ToolRegistry, runner: ScriptRunner) -> None:
+    names = runner.names()
+    if not names:
+        return
+
+    @registry.tool(
+        "run_script",
+        "Run one of the user's allowlisted scripts on this PC and report its result "
+        "(asks the user first).",
+        tier="system",
+        action="pc.run_script",
+        parameters={
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "enum": names, "description": "Which script to run"}
+            },
+            "required": ["name"],
+        },
+    )
+    def _run_script(name: str) -> str:
+        return runner.start(name)

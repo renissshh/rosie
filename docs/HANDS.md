@@ -8,6 +8,7 @@ Sprint 8 gives Rosie tools for the actions you allowed on Nov 25
 | `web_search` | `web.search: allow` | Searches the web and gives Rosie titles, links and snippets |
 | `read_webpage` | `web.search: allow` | Reads one public page as plain text (for example a search result) |
 | `open_app` | `pc.open_app: ask` | Opens an app from your `apps:` list, after you say yes |
+| `run_script` | `pc.run_script: ask` | Runs a script from your `scripts:` list, after you say yes, and reports how it went |
 
 ## Web search
 
@@ -75,3 +76,24 @@ apps:
   permissions.yaml would still ask.
 - **No apps listed, no tool**: the model isn't told it can open anything.
 - A wrong path gives a clear error ("doesn't exist; fix the path in rosie.yaml").
+
+## Running scripts
+
+"Run the backup", "run git-pull-notes". Same rules as apps, plus a time limit:
+
+```yaml
+scripts:
+  backup-notes:
+    command: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:/Rosie/scripts/backup.ps1"]
+    cwd: "D:/Rosie"        # optional: the folder it runs in
+    timeout_s: 120         # optional, default 60, at most 3600
+```
+
+- **The command is a list**, run without a shell. Write `["powershell", "-File", ...]`,
+  not one string. The model only chooses the name; it can't add arguments.
+- **Asks every time** (`pc.run_script: ask`, tier `system`).
+- **Time limit.** When `timeout_s` passes, Rosie stops the script *and everything it
+  started* (`taskkill /T` on Windows), so a stuck script can't hang her.
+- **What comes back:** "backup-notes finished OK in 4.2 s" (or "failed (exit code 1)" or
+  "was stopped after its 120 s limit") plus the last 3,000 characters of its output,
+  errors included.
