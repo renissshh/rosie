@@ -51,7 +51,7 @@ from rosie.tasks import TaskStore, register_task_tools
 from rosie.tools import ToolRegistry
 from rosie.training import TrainingLog, register_training_tools
 from rosie.vault_writer import VaultWriter
-from rosie.web import WebSearch, register_web_tools
+from rosie.web import PageReader, WebSearch, register_web_tools
 
 TELEGRAM_PER_MINUTE = 20
 
@@ -92,13 +92,15 @@ def build_registry(config: RosieConfig, reminders: Reminders | None = None) -> T
     if reminders is not None:
         register_reminder_tools(registry, reminders)
     if config.web.enabled:
-        register_web_tools(registry, web_search(config))
+        register_web_tools(registry, *web_tools(config))
     return registry
 
 
-def web_search(config: RosieConfig) -> WebSearch:
+def web_tools(config: RosieConfig) -> tuple[WebSearch, PageReader]:
+    """Search and page reading share one client and one per-minute limit."""
     http = httpx.Client(timeout=config.web.timeout_s, follow_redirects=False)
-    return WebSearch(http, RateLimiter(config.web.max_per_minute, 60.0))
+    limiter = RateLimiter(config.web.max_per_minute, 60.0)
+    return WebSearch(http, limiter), PageReader(http, limiter)
 
 
 def desktop_or_none() -> DesktopNotifier | None:
