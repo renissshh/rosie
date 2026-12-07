@@ -128,3 +128,22 @@ time zone; repeating events (daily, weekly on chosen days, monthly, yearly, with
 exceptions and moved occurrences) are expanded by Rosie's own small parser
 (`src/rosie/ical.py`). A rule it can't follow, like "second Monday of the month", shows
 only its first date instead of a guess. Rosie never changes the calendar.
+
+## Checking the hands: `rosie doctor`
+
+`rosie doctor` adds a line for each hand you've set up (nothing set up, no line):
+
+```
+[ok]   Apps: notepad, vscode (asks before opening)
+[fail] Scripts: backup-notes -> D:/Rosie/scripts/backup.ps1 (fix rosie.yaml)
+[ok]   Calendar: address in ROSIE_CALENDAR_ICS: 214 events (read only)
+[ok]   Web search: DuckDuckGo reachable, no key needed
+```
+
+- A listed app or script whose program (or `cwd` folder) doesn't exist is a **fail**.
+- The calendar is downloaded for real, ignoring the cached copy, so a dead address shows
+  up here even while the brief still works from the cache. The address itself is never
+  printed.
+- Web search being unreachable is only a **warn**: Rosie works without it.
+- The orb's health check runs the same list **offline** (no web, no download), so Rosie
+  never contacts the internet on her own.

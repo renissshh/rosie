@@ -22,7 +22,8 @@ first occurrence rather than guessing.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
+import os
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -30,6 +31,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
+from rosie.config import RosieConfig
 from rosie.tools import ToolError, ToolRegistry
 
 log = logging.getLogger("rosie.calendar")
@@ -343,7 +345,9 @@ class Calendar:
             raise CalendarError("that address doesn't give an iCal calendar")
         return text
 
-    def text(self) -> str:
+    def text(self, use_cache: bool = True) -> str:
+        """The calendar's iCal text. `use_cache=False` reports a failed download even when
+        a cached copy exists (rosie doctor wants the truth, the brief wants events)."""
         if self.file is not None:
             try:
                 return self.file.read_text(encoding="utf-8", errors="replace")
@@ -354,7 +358,7 @@ class Calendar:
         try:
             text = self._download()
         except (httpx.HTTPError, CalendarError) as exc:
-            if self.cache.is_file():
+            if use_cache and self.cache.is_file():
                 log.warning("calendar: using the cached copy (%s)", exc)
                 return self.cache.read_text(encoding="utf-8")
             if isinstance(exc, CalendarError):
@@ -366,6 +370,22 @@ class Calendar:
 
     def on(self, day: date) -> list[Occurrence]:
         return occurrences_on(parse_ics(self.text(), self.zone), day, self.zone)
+
+
+def calendar_of(config: RosieConfig, environ: Mapping[str, str] | None = None) -> Calendar | None:
+    """The read-only calendar, or None when rosie.yaml doesn't set one up."""
+    if not config.calendar.enabled:
+        return None
+    environ = os.environ if environ is None else environ
+    name = config.calendar.ics_url_env
+    url = environ.get(name, "").strip() if name else None
+    return Calendar(
+        ZoneInfo(config.timezone),
+        config.data_dir / "cache" / "calendar.ics",
+        url=url or None,
+        file=config.calendar.ics_file,
+        missing=f"{name} isn't set in .env (the calendar's secret iCal address)",
+    )
 
 
 def brief_lines(calendar: Calendar, day: date) -> list[str]:

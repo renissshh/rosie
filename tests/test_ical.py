@@ -9,13 +9,14 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-from rosie.__main__ import build_registry, calendar_of
+from rosie.__main__ import build_registry
 from rosie.brief import build_brief
 from rosie.config import CalendarConfig, RosieConfig
 from rosie.ical import (
     Calendar,
     CalendarError,
     brief_lines,
+    calendar_of,
     occurrences_on,
     parse_day,
     parse_ics,
