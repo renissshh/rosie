@@ -1,7 +1,7 @@
 # Rosie build plan (source of truth for nightly sessions)
 
 Model: agile, six 1-week sprints, one build session per night (11:31 PM to 3:30 AM IST).
-Started: **Nov 25, 2026**. v1.0 tagged Nov 29, 2026. Sprint 7 (v1.1) added Dec 5.
+Started: **Nov 25, 2026**. v1.0 tagged Nov 29, 2026. Sprint 7 (v1.1) added Dec 5. Sprint 8 (v1.2) added Dec 7.
 Full design doc: https://claude.ai/artifact/3t85cRBHCQbzeY97eMX55X
 
 Rules for every night:
@@ -84,3 +84,15 @@ building it on the laptop. This sprint makes every release downloadable from Git
 - [x] `rosie update-check`: tells you when a newer release is out
 - [x] `install-windows.ps1 -OrbFromRelease`: download + checksum the orb installer, no Rust/Node
 - [x] Merge, tag v1.1, walkthrough doc (`docs/WALKTHROUGH-v1.1.md`), first GitHub Release
+
+## Sprint 8: Hands (Dec 7 to Dec 13) -> v1.2 "hands"
+Added after v1.1, from the permissions you chose on Nov 25: `web.search` is "allow" and
+`pc.open_app` / `pc.run_script` are "ask", but Rosie had no tool for any of them yet.
+This sprint gives her those hands, all free and local, all through the safety gate.
+- [x] `web_search` tool: DuckDuckGo HTML results, no key, rate-limited (`docs/HANDS.md`)
+- [ ] `read_webpage` tool: one page as plain text; http(s) only, private addresses refused
+- [ ] `open_app` tool: apps you list in `rosie.yaml` only, asks first (`pc.open_app`)
+- [ ] `run_script` tool: scripts you list only, no shell, timeout, asks first (`pc.run_script`)
+- [ ] Calendar, read only: today's events from an iCal address in the brief and on request **[needs you: secret iCal address in .env]**
+- [ ] `rosie doctor` checks the hands: listed apps and scripts exist, web reachable
+- [ ] Merge, tag v1.2, walkthrough doc (`docs/WALKTHROUGH-v1.2.md`)

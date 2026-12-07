@@ -82,6 +82,14 @@ class Countdown(BaseModel):
     date: date
 
 
+class WebConfig(BaseModel):
+    """Web search and page reading (docs/HANDS.md). Free and keyless: no account needed."""
+
+    enabled: bool = True  # False removes the web tools entirely
+    max_per_minute: int = Field(default=10, ge=1)  # searches + page reads, all chats together
+    timeout_s: float = Field(default=15.0, gt=0)
+
+
 class RosieConfig(BaseModel):
     data_dir: Path = Field(default_factory=default_data_dir)
     vault_dir: Path | None = None  # Rosie's own vault; defaults to <data_dir>/rosie-vault
@@ -96,6 +104,7 @@ class RosieConfig(BaseModel):
     day_blocks: list[DayBlock] = Field(default_factory=list)  # the orb's Day Ring
     countdowns: list[Countdown] = Field(default_factory=list)  # shown on the Command Deck
     subjects: list[str] = Field(default_factory=list)  # for the study coach, e.g. [DBMS, OS]
+    web: WebConfig = Field(default_factory=WebConfig)
     # Which machine sends the morning brief and nightly review: "here", or "server" when
     # an always-on `rosie server` does it (then this laptop doesn't, so nothing doubles).
     clock: Literal["here", "server"] = "here"

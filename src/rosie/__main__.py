@@ -28,6 +28,8 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
 
+import httpx
+
 from rosie import __version__
 from rosie.backup import schedule_backups
 from rosie.brief import BRIEF_JOB, MorningBrief, build_brief, coach_notes
@@ -49,6 +51,7 @@ from rosie.tasks import TaskStore, register_task_tools
 from rosie.tools import ToolRegistry
 from rosie.training import TrainingLog, register_training_tools
 from rosie.vault_writer import VaultWriter
+from rosie.web import WebSearch, register_web_tools
 
 TELEGRAM_PER_MINUTE = 20
 
@@ -88,7 +91,14 @@ def build_registry(config: RosieConfig, reminders: Reminders | None = None) -> T
     )
     if reminders is not None:
         register_reminder_tools(registry, reminders)
+    if config.web.enabled:
+        register_web_tools(registry, web_search(config))
     return registry
+
+
+def web_search(config: RosieConfig) -> WebSearch:
+    http = httpx.Client(timeout=config.web.timeout_s, follow_redirects=False)
+    return WebSearch(http, RateLimiter(config.web.max_per_minute, 60.0))
 
 
 def desktop_or_none() -> DesktopNotifier | None:

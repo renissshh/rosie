@@ -38,6 +38,7 @@ match", or which one to download again. Without the repo: in PowerShell,
 | Get reminded | "remind me at 9pm to call mom", "every weekday at 7 to stretch" |
 | Log study | "start studying DBMS" ... "done", or type `DBMS 45m` and tap **+ Study** |
 | Log a workout | "bench 3x8 at 40 kg", or type it and tap **+ Gym** |
+| Look something up online | "search the web for the GATE 2027 exam dates" (docs/HANDS.md) |
 | Be quizzed | "quiz me on DBMS" (from your own DBMS note) |
 | See how study is going | "how's my studying?" |
 | See training progress | "how's my training?" |
