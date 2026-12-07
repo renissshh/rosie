@@ -132,8 +132,10 @@ def test_run_process_collects_output_and_exit_code(tmp_path: Path) -> None:
         py("import os,sys; print(os.getcwd()); print('warn', file=sys.stderr)", cwd=tmp_path)
     )
     assert ok.exit_code == 0
-    assert Path(ok.output.splitlines()[0]).resolve() == tmp_path.resolve()
-    assert "warn" in ok.output  # stderr comes back too
+    lines = ok.output.splitlines()
+    # stdout is buffered in a pipe and stderr isn't, so their order isn't fixed.
+    assert sorted(lines, key=len)[0] == "warn"  # stderr comes back too
+    assert Path(max(lines, key=len)).resolve() == tmp_path.resolve()
     assert run_process(py("raise SystemExit(3)")).exit_code == 3
     assert "é ✓" in run_process(py("import sys; sys.stdout.buffer.write('é ✓'.encode())")).output
 
