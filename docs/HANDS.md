@@ -1,6 +1,6 @@
 # Rosie's hands: the web and your PC
 
-Sprint 8 gives Rosie tools for the actions you allowed on Nov 25
+Sprint 8 gives Rosie tools for the actions you chose on Nov 25
 (`config/permissions.yaml`, decision 0001). Every one goes through the safety gate.
 
 | Tool | Permission | What it does |
@@ -8,6 +8,7 @@ Sprint 8 gives Rosie tools for the actions you allowed on Nov 25
 | `web_search` | `web.search: allow` | Searches the web and gives Rosie titles, links and snippets |
 | `read_webpage` | `web.search: allow` | Reads one public page as plain text (for example a search result) |
 | `open_app` | `pc.open_app: ask` | Opens an app from your `apps:` list, after you say yes |
+| `calendar_events` | `calendar.read` (not set: ask) | Lists your calendar events on a day, read only |
 | `run_script` | `pc.run_script: ask` | Runs a script from your `scripts:` list, after you say yes, and reports how it went |
 
 ## Web search
@@ -97,3 +98,33 @@ scripts:
 - **What comes back:** "backup-notes finished OK in 4.2 s" (or "failed (exit code 1)" or
   "was stopped after its 120 s limit") plus the last 3,000 characters of its output,
   errors included.
+
+## Your calendar (read only)
+
+"What's on my calendar tomorrow?", and a **Calendar** section in the morning brief:
+
+```
+## Calendar
+- all day: Exams
+- 10:00-11:00 DBMS lab (Block J)
+```
+
+Set it up once (after exams; Rosie works fine without it):
+
+1. Google Calendar on the web: Settings -> your calendar -> *Integrate calendar* ->
+   **Secret address in iCal format**. Copy it. (Outlook: *Publish calendar* -> ICS link.)
+2. Put it in `.env`, never in rosie.yaml: `ROSIE_CALENDAR_ICS=https://calendar.google.com/...`
+   Anyone with that address can read your calendar, so it's treated like a key.
+3. In `config/rosie.yaml`: `calendar: {ics_url_env: ROSIE_CALENDAR_ICS}`.
+   Or, with no address, export a `.ics` file and set `calendar: {ics_file: "D:/Rosie/calendar.ics"}`.
+4. Optional: add `calendar.read: allow` to `config/permissions.yaml`. Until you do,
+   Rosie asks before each look at the calendar (an action not in the file is "ask").
+   The morning brief reads it regardless: setting up the calendar is your yes for that.
+
+How it works: Rosie downloads the `.ics` when she needs it and keeps the last good copy in
+`D:\Rosie\cache\calendar.ics`, so the brief still shows events when the network is down
+(a broken calendar shows one line in the brief, never breaks it). Times are shown in your
+time zone; repeating events (daily, weekly on chosen days, monthly, yearly, with
+exceptions and moved occurrences) are expanded by Rosie's own small parser
+(`src/rosie/ical.py`). A rule it can't follow, like "second Monday of the month", shows
+only its first date instead of a guess. Rosie never changes the calendar.

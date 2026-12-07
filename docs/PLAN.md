@@ -93,6 +93,6 @@ This sprint gives her those hands, all free and local, all through the safety ga
 - [x] `read_webpage` tool: one page as plain text; http(s) only, private addresses refused
 - [x] `open_app` tool: apps you list in `rosie.yaml` only, asks first (`pc.open_app`)
 - [x] `run_script` tool: scripts you list only, no shell, timeout, asks first (`pc.run_script`)
-- [ ] Calendar, read only: today's events from an iCal address in the brief and on request **[needs you: secret iCal address in .env]**
+- [x] Calendar, read only: today's events from an iCal address in the brief and on request **[needs you: secret iCal address in .env]**
 - [ ] `rosie doctor` checks the hands: listed apps and scripts exist, web reachable
 - [ ] Merge, tag v1.2, walkthrough doc (`docs/WALKTHROUGH-v1.2.md`)
