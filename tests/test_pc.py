@@ -12,7 +12,18 @@ from pydantic import ValidationError
 from rosie.__main__ import build_registry
 from rosie.agent import GateDecision
 from rosie.config import RosieConfig
-from rosie.pc import AppLauncher, command_list, find_program, register_app_tool, start_detached
+from rosie.pc import (
+    AppLauncher,
+    RunResult,
+    Script,
+    ScriptRunner,
+    command_list,
+    find_program,
+    register_app_tool,
+    run_process,
+    start_detached,
+    tail,
+)
 from rosie.safety import PermissionPolicy, SafetyGate
 from rosie.tools import ToolError, ToolRegistry
 
@@ -107,3 +118,108 @@ def test_no_apps_means_no_tool(tmp_path: Path) -> None:
 def test_config_rejects_bad_app_lists(tmp_path: Path, apps) -> None:
     with pytest.raises(ValidationError):
         RosieConfig(data_dir=tmp_path, apps=apps)
+
+
+# ---- run_script ---------------------------------------------------------------------
+
+
+def py(code: str, timeout_s: float = 30.0, cwd: Path | None = None) -> Script:
+    return Script([PYTHON, "-c", code], cwd, timeout_s)
+
+
+def test_run_process_collects_output_and_exit_code(tmp_path: Path) -> None:
+    ok = run_process(
+        py("import os,sys; print(os.getcwd()); print('warn', file=sys.stderr)", cwd=tmp_path)
+    )
+    assert ok.exit_code == 0
+    assert Path(ok.output.splitlines()[0]).resolve() == tmp_path.resolve()
+    assert "warn" in ok.output  # stderr comes back too
+    assert run_process(py("raise SystemExit(3)")).exit_code == 3
+    assert "é ✓" in run_process(py("import sys; sys.stdout.buffer.write('é ✓'.encode())")).output
+
+
+def test_time_limit_stops_the_script_and_its_children() -> None:
+    # The script starts a child that would hold the output pipe open for 60 s.
+    code = (
+        "import subprocess, sys, time;"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
+        "print('started', flush=True); time.sleep(60)"
+    )
+    began = time.monotonic()
+    result = run_process(py(code, timeout_s=2))
+    assert result.exit_code is None
+    assert "started" in result.output
+    assert time.monotonic() - began < 20
+
+
+def test_tail_keeps_the_end() -> None:
+    assert tail("  short \n") == "short"
+    long = "\n".join(f"line {n}" for n in range(1000))
+    cut = tail(long, 50)
+    assert cut.startswith("[... earlier output cut]\n") and cut.endswith("line 999")
+
+
+def fake_runner(result: RunResult, ran: list[Script] | None = None, **scripts: Script):
+    def run(script: Script) -> RunResult:
+        if ran is not None:
+            ran.append(script)
+        return result
+
+    return ScriptRunner(scripts or {"Backup": py("pass", timeout_s=5)}, run=run)
+
+
+def test_runner_reports_ok_failure_and_timeout() -> None:
+    ran: list[Script] = []
+    ok = fake_runner(RunResult(0, "3 files copied\n", 1.24), ran)
+    assert ok.start("backup") == "backup finished OK in 1.2 s.\n3 files copied"
+    assert ran[0].command[0] == PYTHON and ran[0].timeout_s == 5
+    bad = fake_runner(RunResult(2, "", 0.5))
+    assert bad.start("backup") == "backup failed (exit code 2) after 0.5 s, no output."
+    slow = fake_runner(RunResult(None, "half done", 5.0))
+    assert slow.start("BACKUP") == "backup was stopped after its 5 s limit.\nhalf done"
+
+
+@pytest.mark.parametrize("name", ["cmd", "backup && del *", ""])
+def test_runner_refuses_unlisted_scripts(name: str) -> None:
+    ran: list[Script] = []
+    with pytest.raises(ToolError, match="isn't in your scripts list"):
+        fake_runner(RunResult(0, "", 0), ran).start(name)
+    assert ran == []
+
+
+def test_runner_checks_folder_and_program(tmp_path: Path) -> None:
+    runner = fake_runner(RunResult(0, "", 0), x=py("pass", cwd=tmp_path / "nope"))
+    with pytest.raises(ToolError, match="doesn't exist"):
+        runner.start("x")
+    runner = fake_runner(RunResult(0, "", 0), x=Script([str(tmp_path / "gone.ps1")]))
+    with pytest.raises(ToolError, match="doesn't exist"):
+        runner.start("x")
+
+
+def test_real_script_end_to_end_through_the_registry(tmp_path: Path) -> None:
+    config = RosieConfig(
+        data_dir=tmp_path,
+        scripts={"hello": {"command": [PYTHON, "-c", "print('hi from script')"]}},
+    )
+    registry = build_registry(config)
+    tool = registry.get("run_script")
+    assert tool.tier == "system" and tool.action == "pc.run_script"
+    assert tool.parameters["properties"]["name"]["enum"] == ["hello"]
+    assert not SafetyGate(PermissionPolicy.load()).check(tool, {"name": "hello"}).allowed
+    out = registry.call("run_script", {"name": "hello"})
+    assert out.startswith("hello finished OK in ") and out.endswith("hi from script")
+    assert "run_script" not in build_registry(RosieConfig(data_dir=tmp_path)).names()
+
+
+@pytest.mark.parametrize(
+    "scripts",
+    [
+        {"x": {"command": []}},
+        {"x": {"command": [" "]}},
+        {"x": {"command": ["a"], "timeout_s": 0}},
+        {"A": {"command": ["a"]}, "a": {"command": ["b"]}},
+    ],
+)
+def test_config_rejects_bad_scripts(tmp_path: Path, scripts) -> None:
+    with pytest.raises(ValidationError):
+        RosieConfig(data_dir=tmp_path, scripts=scripts)
