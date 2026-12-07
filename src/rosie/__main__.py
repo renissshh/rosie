@@ -27,6 +27,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -36,6 +37,7 @@ from rosie.brief import BRIEF_JOB, MorningBrief, build_brief, coach_notes
 from rosie.builtin_tools import register_builtin_tools
 from rosie.config import RosieConfig, load_config, load_dotenv
 from rosie.context import ContextBuilder
+from rosie.ical import Calendar, brief_lines, register_calendar_tool
 from rosie.llm import LLMError
 from rosie.memory import FactStore, register_memory_tools
 from rosie.notify import DesktopNotifier, Router
@@ -97,7 +99,31 @@ def build_registry(config: RosieConfig, reminders: Reminders | None = None) -> T
     register_app_tool(registry, AppLauncher(config.apps))
     scripts = {n: Script(s.command, s.cwd, s.timeout_s) for n, s in config.scripts.items()}
     register_script_tool(registry, ScriptRunner(scripts))
+    calendar = calendar_of(config)
+    if calendar is not None:
+        register_calendar_tool(registry, calendar, lambda: today_in(config))
     return registry
+
+
+def calendar_of(config: RosieConfig, environ: Mapping[str, str] | None = None) -> Calendar | None:
+    """The read-only calendar, or None when rosie.yaml doesn't set one up."""
+    if not config.calendar.enabled:
+        return None
+    environ = os.environ if environ is None else environ
+    name = config.calendar.ics_url_env
+    url = environ.get(name, "").strip() if name else None
+    return Calendar(
+        ZoneInfo(config.timezone),
+        config.data_dir / "cache" / "calendar.ics",
+        url=url or None,
+        file=config.calendar.ics_file,
+        missing=f"{name} isn't set in .env (the calendar's secret iCal address)",
+    )
+
+
+def calendar_lines(config: RosieConfig) -> Callable[[date], list[str]] | None:
+    calendar = calendar_of(config)
+    return None if calendar is None else (lambda day: brief_lines(calendar, day))
 
 
 def web_tools(config: RosieConfig) -> tuple[WebSearch, PageReader]:
@@ -146,9 +172,14 @@ def build_schedule(
         scheduler.drop(REVIEW_JOB)
     else:
         coach = lambda: coach_notes(config.vault_dir, config.subjects, today_in(config))  # noqa: E731
-        MorningBrief(task_store(config), vault_writer(config), notify, reminders, coach).schedule(
-            config.brief_time
-        )
+        MorningBrief(
+            task_store(config),
+            vault_writer(config),
+            notify,
+            reminders,
+            coach,
+            calendar_lines(config),
+        ).schedule(config.brief_time)
         scheduler.on(
             REVIEW_JOB,
             lambda job: (
@@ -547,7 +578,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "brief":
         config = load_config(find_config(args.config))
         coach = lambda: coach_notes(config.vault_dir, config.subjects, today_in(config))  # noqa: E731
-        print(build_brief(task_store(config), coach=coach), end="")
+        print(build_brief(task_store(config), coach=coach, calendar=calendar_lines(config)), end="")
         return 0
     if args.command == "voices":
         from rosie.tts import VOICES

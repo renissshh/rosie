@@ -40,6 +40,7 @@ match", or which one to download again. Without the repo: in PowerShell,
 | Log a workout | "bench 3x8 at 40 kg", or type it and tap **+ Gym** |
 | Look something up online | "search the web for the GATE 2027 exam dates", "read that link" (docs/HANDS.md) |
 | Open an app | "open VS Code" (apps you list in `rosie.yaml`; she asks first) |
+| See your calendar | "what's on my calendar tomorrow?" and in the morning brief (after setup, docs/HANDS.md) |
 | Run a script | "run the backup" (scripts you list in `rosie.yaml`; she asks first) |
 | Be quizzed | "quiz me on DBMS" (from your own DBMS note) |
 | See how study is going | "how's my studying?" |

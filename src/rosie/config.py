@@ -90,6 +90,17 @@ class WebConfig(BaseModel):
     timeout_s: float = Field(default=15.0, gt=0)
 
 
+class CalendarConfig(BaseModel):
+    """Read-only calendar (docs/HANDS.md): an iCal address kept in .env, or a .ics file."""
+
+    ics_url_env: str | None = None  # NAME of the env var with the secret iCal address
+    ics_file: Path | None = None  # or an exported .ics file
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.ics_url_env or self.ics_file)
+
+
 class ScriptConfig(BaseModel):
     """A script Rosie may run when asked (always asking first). docs/HANDS.md."""
 
@@ -129,6 +140,7 @@ class RosieConfig(BaseModel):
     # Apps Rosie may open (always asking first): name -> program path, or [program, args].
     apps: dict[str, str | list[str]] = Field(default_factory=dict)
     scripts: dict[str, ScriptConfig] = Field(default_factory=dict)  # same rules as apps
+    calendar: CalendarConfig = Field(default_factory=CalendarConfig)
 
     @field_validator("apps")
     @classmethod

@@ -69,6 +69,12 @@ apps:
 # Scripts Rosie may run when you ask ("run the backup"), asking first, every time. The
 # command is a list (never run through a shell); it's stopped after timeout_s seconds.
 scripts: {}
+
+# Your calendar, read only, in the morning brief and "what's on tomorrow?" (docs/HANDS.md).
+# The secret iCal address goes in .env; here only the variable's NAME. Or use ics_file.
+# calendar:
+#   ics_url_env: ROSIE_CALENDAR_ICS
+#   ics_file: "D:/Rosie/calendar.ics"
 #  backup-notes:
 #    command: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:/Rosie/scripts/backup.ps1"]
 #    cwd: "D:/Rosie"
