@@ -27,7 +27,6 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import httpx
 
@@ -37,7 +36,7 @@ from rosie.brief import BRIEF_JOB, MorningBrief, build_brief, coach_notes
 from rosie.builtin_tools import register_builtin_tools
 from rosie.config import RosieConfig, load_config, load_dotenv
 from rosie.context import ContextBuilder
-from rosie.ical import Calendar, brief_lines, register_calendar_tool
+from rosie.ical import brief_lines, calendar_of, register_calendar_tool
 from rosie.llm import LLMError
 from rosie.memory import FactStore, register_memory_tools
 from rosie.notify import DesktopNotifier, Router
@@ -103,22 +102,6 @@ def build_registry(config: RosieConfig, reminders: Reminders | None = None) -> T
     if calendar is not None:
         register_calendar_tool(registry, calendar, lambda: today_in(config))
     return registry
-
-
-def calendar_of(config: RosieConfig, environ: Mapping[str, str] | None = None) -> Calendar | None:
-    """The read-only calendar, or None when rosie.yaml doesn't set one up."""
-    if not config.calendar.enabled:
-        return None
-    environ = os.environ if environ is None else environ
-    name = config.calendar.ics_url_env
-    url = environ.get(name, "").strip() if name else None
-    return Calendar(
-        ZoneInfo(config.timezone),
-        config.data_dir / "cache" / "calendar.ics",
-        url=url or None,
-        file=config.calendar.ics_file,
-        missing=f"{name} isn't set in .env (the calendar's secret iCal address)",
-    )
 
 
 def calendar_lines(config: RosieConfig) -> Callable[[date], list[str]] | None:
@@ -572,7 +555,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "doctor":
         from rosie.doctor import report, run_checks
 
-        text, code = report(run_checks(load_config(load_env(args.config))))
+        text, code = report(run_checks(load_config(load_env(args.config)), online=True))
         print(text)
         return code
     if args.command == "brief":
