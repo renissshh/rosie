@@ -272,40 +272,68 @@ def _day_of(moment: datetime | date) -> date:
 
 
 def occurrences_on(events: list[Event], day: date, zone: ZoneInfo) -> list[Occurrence]:
-    """Everything on `day` (local), all-day events first, then by start time."""
+    """Everything on `day` (local), all-day events first, then by start time.
+
+    One malformed event (a bad RRULE, mixed date kinds no parser rule covers) is skipped
+    with a warning; it never hides the rest of the day."""
     moved = {(e.uid, e.recurrence_id) for e in events if e.recurrence_id is not None}
     found: list[Occurrence] = []
     for event in events:
         if event.cancelled:
             continue
-        length = (event.end - event.start) if event.end is not None else None  # type: ignore[operator]
-        if event.rrule and event.recurrence_id is None and _supported(event.rrule):
-            starts: Iterator[datetime | date] = _starts(event, zone)
-        else:
-            starts = iter([event.start])
-        for start in starts:
-            local_start = _local(start, zone)
-            start_day = _day_of(local_start)
-            if start_day > day:
-                break
-            if start in event.exdates or (event.uid, start) in moved:
-                continue
-            end = _local(start + length, zone) if length is not None else None
-            last_day = _day_of(end) if end is not None else start_day
-            if end is not None and (
-                event.all_day
-                or end
-                == datetime.combine(
-                    last_day,
-                    time(),
-                    end.tzinfo,  # type: ignore[union-attr]
-                )
-            ):
-                last_day -= timedelta(days=1)  # an end at midnight doesn't touch that day
-            if start_day <= day <= max(start_day, last_day):
-                title = event.summary or "(no title)"
-                found.append(Occurrence(title, local_start, end, event.location))
+        try:
+            found.extend(_event_on(event, day, zone, moved))
+        except (ValueError, TypeError, OverflowError) as exc:
+            title = event.summary or event.uid or "(no title)"
+            log.warning("calendar: skipped the event %r (%s)", title, exc)
     return sorted(found, key=lambda o: (not o.all_day, str(o.start)))
+
+
+def _length(event: Event) -> timedelta | None:
+    """How long each occurrence lasts. Some exporters mix an all-day DTSTART with a timed
+    DTEND (or the reverse); the start decides the kind, as calendar apps do."""
+    start, end = event.start, event.end
+    if end is None:
+        return None
+    if not isinstance(start, datetime) and isinstance(end, datetime):
+        end = end.date()
+    elif isinstance(start, datetime) and not isinstance(end, datetime):
+        return None
+    return end - start  # type: ignore[operator]
+
+
+def _event_on(
+    event: Event, day: date, zone: ZoneInfo, moved: set[tuple[str, datetime | date | None]]
+) -> list[Occurrence]:
+    found: list[Occurrence] = []
+    length = _length(event)
+    if event.rrule and event.recurrence_id is None and _supported(event.rrule):
+        starts: Iterator[datetime | date] = _starts(event, zone)
+    else:
+        starts = iter([event.start])
+    for start in starts:
+        local_start = _local(start, zone)
+        start_day = _day_of(local_start)
+        if start_day > day:
+            break
+        if start in event.exdates or (event.uid, start) in moved:
+            continue
+        end = _local(start + length, zone) if length is not None else None
+        last_day = _day_of(end) if end is not None else start_day
+        if end is not None and (
+            event.all_day
+            or end
+            == datetime.combine(
+                last_day,
+                time(),
+                end.tzinfo,  # type: ignore[union-attr]
+            )
+        ):
+            last_day -= timedelta(days=1)  # an end at midnight doesn't touch that day
+        if start_day <= day <= max(start_day, last_day):
+            title = event.summary or "(no title)"
+            found.append(Occurrence(title, local_start, end, event.location))
+    return found
 
 
 # ---- fetching -----------------------------------------------------------------------
@@ -394,6 +422,9 @@ def brief_lines(calendar: Calendar, day: date) -> list[str]:
         return [o.line() for o in calendar.on(day)]
     except CalendarError as exc:
         return [f"(calendar not read: {exc})"]
+    except Exception as exc:  # a parser bug must not cost the tasks and reminders too
+        log.exception("calendar: reading failed")
+        return [f"(calendar not read: {exc.__class__.__name__}, see the log)"]
 
 
 def parse_day(text: str, today: date) -> date:

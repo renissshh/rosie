@@ -128,7 +128,8 @@ Set it up once (after exams; Rosie works fine without it):
 
 How it works: Rosie downloads the `.ics` when she needs it and keeps the last good copy in
 `D:\Rosie\cache\calendar.ics`, so the brief still shows events when the network is down
-(a broken calendar shows one line in the brief, never breaks it). Times are shown in your
+(a broken calendar shows one line in the brief, never breaks it; one malformed event is
+skipped and logged, the rest of the day still shows). Times are shown in your
 time zone; repeating events (daily, weekly on chosen days, monthly, yearly, with
 exceptions and moved occurrences) are expanded by Rosie's own small parser
 (`src/rosie/ical.py`). A rule it can't follow, like "second Monday of the month", shows
