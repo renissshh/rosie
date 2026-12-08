@@ -130,7 +130,8 @@ How it works: Rosie downloads the `.ics` when she needs it and keeps the last go
 `D:\Rosie\cache\calendar.ics`, so the brief still shows events when the network is down
 (a broken calendar shows one line in the brief, never breaks it; one malformed event is
 skipped and logged, the rest of the day still shows). Times are shown in your
-time zone; repeating events (daily, weekly on chosen days, monthly, yearly, with
+time zone, whether the feed names zones the Google way (`Asia/Kolkata`) or the Outlook
+way (`India Standard Time`, `"(UTC+05:30) Chennai, Kolkata, ..."`); repeating events (daily, weekly on chosen days, monthly, yearly, with
 exceptions and moved occurrences) are expanded by Rosie's own small parser
 (`src/rosie/ical.py`). A rule it can't follow, like "second Monday of the month", shows
 only its first date instead of a guess. Rosie never changes the calendar.

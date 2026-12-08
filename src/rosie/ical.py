@@ -13,7 +13,8 @@ only in `.env`, referenced by variable name. A copy of the last good download is
 `<data_dir>/cache/calendar.ics`, so the brief still shows events when the network is down.
 
 The parser is small and handles what calendars really send: folded lines, escaped text,
-UTC / TZID / floating / all-day times, cancelled events, moved occurrences
+quoted parameters, UTC / TZID (IANA, Windows names and Outlook "(UTC+05:30) ..." labels) /
+floating / all-day times, cancelled events, moved occurrences
 (RECURRENCE-ID), EXDATE, and RRULE with FREQ DAILY / WEEKLY (BYDAY) / MONTHLY / YEARLY,
 INTERVAL, COUNT and UNTIL. Rules it can't follow (e.g. "second Monday") show only their
 first occurrence rather than guessing.
@@ -23,9 +24,10 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone, tzinfo
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -93,10 +95,26 @@ def unfold(text: str) -> list[str]:
     return lines
 
 
+def _split_outside_quotes(text: str, sep: str, maxsplit: int = -1) -> list[str]:
+    """str.split, except that `sep` inside double quotes doesn't count."""
+    parts, start, quoted = [], 0, False
+    for i, ch in enumerate(text):
+        if ch == '"':
+            quoted = not quoted
+        elif ch == sep and not quoted and maxsplit != 0:
+            parts.append(text[start:i])
+            start, maxsplit = i + 1, maxsplit - 1
+    parts.append(text[start:])
+    return parts
+
+
 def split_property(line: str) -> tuple[str, dict[str, str], str]:
-    """'DTSTART;TZID=Asia/Kolkata:20261208T090000' -> (DTSTART, {TZID: ...}, value)."""
-    head, _, value = line.partition(":")
-    name, *params = head.split(";")
+    """'DTSTART;TZID=Asia/Kolkata:20261208T090000' -> (DTSTART, {TZID: ...}, value).
+
+    Parameter values may be quoted and contain ':' or ';' (Outlook writes
+    TZID="(UTC+05:30) Chennai, Kolkata, Mumbai, New Delhi"), so the split ignores those."""
+    head, value = (_split_outside_quotes(line, ":", 1) + [""])[:2]
+    name, *params = _split_outside_quotes(head, ";")
     parsed = {}
     for param in params:
         key, _, val = param.partition("=")
@@ -125,13 +143,78 @@ def parse_time(value: str, params: dict[str, str], zone: ZoneInfo) -> datetime |
     moment = datetime.strptime(value.rstrip("Z")[:15], "%Y%m%dT%H%M%S")
     if value.endswith("Z"):
         return moment.replace(tzinfo=ZoneInfo("UTC"))
-    source = zone
     if params.get("TZID"):
-        try:
-            source = ZoneInfo(params["TZID"])
-        except (ZoneInfoNotFoundError, ValueError):
-            log.warning("calendar: unknown time zone %r, using %s", params["TZID"], zone.key)
-    return moment.replace(tzinfo=source)
+        return moment.replace(tzinfo=zone_for(params["TZID"], zone, moment))
+    return moment.replace(tzinfo=zone)
+
+
+# Outlook and Exchange write Windows time-zone names ("India Standard Time") instead of
+# IANA ones ("Asia/Kolkata"). The common ones, so their events land at the right hour.
+WINDOWS_ZONES = {
+    "India Standard Time": "Asia/Kolkata",
+    "Sri Lanka Standard Time": "Asia/Colombo",
+    "Nepal Standard Time": "Asia/Kathmandu",
+    "Bangladesh Standard Time": "Asia/Dhaka",
+    "Pakistan Standard Time": "Asia/Karachi",
+    "West Asia Standard Time": "Asia/Tashkent",
+    "Arabian Standard Time": "Asia/Dubai",
+    "Arab Standard Time": "Asia/Riyadh",
+    "Myanmar Standard Time": "Asia/Yangon",
+    "SE Asia Standard Time": "Asia/Bangkok",
+    "Singapore Standard Time": "Asia/Singapore",
+    "China Standard Time": "Asia/Shanghai",
+    "Taipei Standard Time": "Asia/Taipei",
+    "Tokyo Standard Time": "Asia/Tokyo",
+    "Korea Standard Time": "Asia/Seoul",
+    "W. Australia Standard Time": "Australia/Perth",
+    "AUS Eastern Standard Time": "Australia/Sydney",
+    "New Zealand Standard Time": "Pacific/Auckland",
+    "UTC": "UTC",
+    "GMT Standard Time": "Europe/London",
+    "Greenwich Standard Time": "Atlantic/Reykjavik",
+    "W. Europe Standard Time": "Europe/Berlin",
+    "Romance Standard Time": "Europe/Paris",
+    "Central Europe Standard Time": "Europe/Budapest",
+    "Central European Standard Time": "Europe/Warsaw",
+    "GTB Standard Time": "Europe/Bucharest",
+    "FLE Standard Time": "Europe/Helsinki",
+    "Turkey Standard Time": "Europe/Istanbul",
+    "Russian Standard Time": "Europe/Moscow",
+    "Israel Standard Time": "Asia/Jerusalem",
+    "Egypt Standard Time": "Africa/Cairo",
+    "South Africa Standard Time": "Africa/Johannesburg",
+    "Atlantic Standard Time": "America/Halifax",
+    "Eastern Standard Time": "America/New_York",
+    "Central Standard Time": "America/Chicago",
+    "Canada Central Standard Time": "America/Regina",
+    "Mountain Standard Time": "America/Denver",
+    "US Mountain Standard Time": "America/Phoenix",
+    "Pacific Standard Time": "America/Los_Angeles",
+    "Alaskan Standard Time": "America/Anchorage",
+    "Hawaiian Standard Time": "Pacific/Honolulu",
+    "E. South America Standard Time": "America/Sao_Paulo",
+}
+_UTC_LABEL = re.compile(r"^\(UTC(?:([+-])(\d{1,2}):(\d{2}))?\)")
+
+
+def zone_for(tzid: str, fallback: ZoneInfo, moment: datetime) -> tzinfo:
+    """The time zone a TZID names: an IANA name, a Windows name, or an Outlook label like
+    "(UTC+05:30) Chennai, Kolkata". Unknown names use `fallback`, with a warning."""
+    name = WINDOWS_ZONES.get(tzid.strip(), tzid.strip())
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError):
+        pass
+    label = _UTC_LABEL.match(tzid.strip())
+    if label:
+        sign, hours, minutes = label.groups()
+        offset = timedelta(hours=int(hours or 0), minutes=int(minutes or 0))
+        offset = -offset if sign == "-" else offset
+        if fallback.utcoffset(moment) == offset:
+            return fallback  # your own zone: keeps its daylight-saving rules
+        return timezone(offset)  # a label has no DST rules; its fixed offset is the best
+    log.warning("calendar: unknown time zone %r, using %s", tzid, fallback.key)
+    return fallback
 
 
 def _local(moment: datetime | date, zone: ZoneInfo) -> datetime | date:
