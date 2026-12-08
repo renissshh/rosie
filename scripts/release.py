@@ -367,30 +367,42 @@ def tag_merges(root: Path = ROOT, ref: str = "HEAD") -> list[str]:
 
 WORKFLOW_REFUSAL = "without `workflows` permission"
 ALREADY_THERE = "already exists"
+# GitHub's own failures. Seen on the v1.2 merge: pushing the old v0.2 tag got
+# "remote rejected ... (Internal Server Error)" and stopped the v1.2 release.
+SERVER_ERRORS = ("Internal Server Error", "Bad Gateway", "Service Unavailable", "HTTP 5")
+
+NEEDS_PERSONAL_PUSH = "workflows"
+TRY_AGAIN = "server error"
 
 
-def push_tags(root: Path, tags: list[str]) -> list[str]:
-    """Push each tag on its own. Returns the tags GitHub refused for the `workflows` reason.
+def push_tags(root: Path, tags: list[str]) -> dict[str, str]:
+    """Push each tag on its own. Returns {tag: why} for the tags that didn't go through.
 
     CI's own token may not push a tag on a commit whose workflow files differ from
     today's (GitHub's rule, found on the v1.0 merge: v1.0 went through, the older
     v0.1 to v0.5 were refused). Those can only be pushed with a personal login, so
-    they are reported rather than failing every later run; any other error still fails.
+    they are reported (NEEDS_PERSONAL_PUSH) rather than failing every later run.
+    A GitHub server error on one tag (TRY_AGAIN) is reported too, so an old tag can't
+    block today's release; the release itself still checks its own tag exists
+    (`gh release create --verify-tag`). Any other error still fails.
     A tag that origin already has (the release workflow and the tag workflow both
     run on a merge, and either may get there first) counts as pushed.
     """
-    refused = []
+    failed: dict[str, str] = {}
     for tag in tags:
         try:
             git(root, "push", "origin", f"refs/tags/{tag}")
         except ReleaseError as exc:
             if ALREADY_THERE in str(exc):
                 continue
-            if WORKFLOW_REFUSAL not in str(exc):
+            if WORKFLOW_REFUSAL in str(exc):
+                failed[tag] = NEEDS_PERSONAL_PUSH
+            elif any(sign in str(exc) for sign in SERVER_ERRORS):
+                failed[tag] = TRY_AGAIN
+            else:
                 raise
             git(root, "tag", "-d", tag)  # so the next run tries it again
-            refused.append(tag)
-    return refused
+    return failed
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
@@ -439,16 +451,19 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
             return 1 if bad else 0
         if args.command == "tag-merges":
             created = tag_merges(root, args.ref)
-            refused = push_tags(root, created) if args.push else []
-            pushed = [t for t in created if t not in refused]
+            failed = push_tags(root, created) if args.push else {}
+            pushed = [t for t in created if t not in failed]
             print("tagged " + ", ".join(pushed) if pushed else "no new tags pushed")
-            for tag in refused:
+            for tag, why in failed.items():
                 # ::warning:: shows up on the run's summary page in GitHub Actions
-                print(
-                    f"::warning::{tag} needs a personal push (GitHub's CI token may not tag "
-                    "commits with older workflow files): run "
-                    "`python scripts/release.py tag-merges --push` on your laptop"
-                )
+                if why == NEEDS_PERSONAL_PUSH:
+                    print(
+                        f"::warning::{tag} needs a personal push (GitHub's CI token may not "
+                        "tag commits with older workflow files): run "
+                        "`python scripts/release.py tag-merges --push` on your laptop"
+                    )
+                else:
+                    print(f"::warning::{tag} not pushed (GitHub server error); next run retries")
             return 0
         problems = check(root)
     except ReleaseError as exc:

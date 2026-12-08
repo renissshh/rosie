@@ -304,7 +304,7 @@ def _repo_with_two_sprint_merges(tmp_path: Path) -> tuple[Path, Path]:
 def test_push_tags_sends_each_tag(tmp_path: Path) -> None:
     repo, remote = _repo_with_two_sprint_merges(tmp_path)
     created = release.tag_merges(repo)
-    assert release.push_tags(repo, created) == []
+    assert release.push_tags(repo, created) == {}
     assert _git(remote, "tag", "--list").split() == ["v0.1", "v0.2"]
 
 
@@ -328,6 +328,29 @@ def test_a_workflow_refusal_is_reported_not_fatal(tmp_path: Path, monkeypatch, c
     assert "::warning::v0.1 needs a personal push" in out
     assert _git(remote, "tag", "--list").split() == ["v0.2"]
     assert "v0.1" not in _git(repo, "tag", "--list").split()  # tried again next run
+
+
+def test_a_github_server_error_on_an_old_tag_does_not_stop_the_rest(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    repo, remote = _repo_with_two_sprint_merges(tmp_path)
+    real_git = release.git
+
+    def github(root: Path, *args: str) -> str:
+        if args[:2] == ("push", "origin") and args[2].endswith("v0.1"):
+            raise release.ReleaseError(
+                "git push origin refs/tags/v0.1: remote: Internal Server Error\n"
+                " ! [remote rejected] v0.1 -> v0.1 (Internal Server Error)"
+            )
+        return real_git(root, *args)
+
+    monkeypatch.setattr(release, "git", github)
+    assert release.main(["tag-merges", "--push"], repo) == 0
+    out = capsys.readouterr().out
+    assert "tagged v0.2" in out
+    assert "::warning::v0.1 not pushed (GitHub server error); next run retries" in out
+    assert _git(remote, "tag", "--list").split() == ["v0.2"]
+    assert "v0.1" not in _git(repo, "tag", "--list").split()
 
 
 def test_other_push_errors_still_fail(tmp_path: Path, monkeypatch) -> None:
@@ -500,7 +523,7 @@ def test_a_tag_origin_already_has_counts_as_pushed(tmp_path: Path) -> None:
     _git(repo, "push", "origin", "refs/tags/v0.1")
     _git(remote, "tag", "-d", "v0.1")
     _git(remote, "tag", "v0.1", _git(repo, "rev-list", "-n1", "v0.1").strip())
-    assert release.push_tags(repo, created) == []
+    assert release.push_tags(repo, created) == {}
     assert _git(remote, "tag", "--list").split() == ["v0.1", "v0.2"]
 
 
