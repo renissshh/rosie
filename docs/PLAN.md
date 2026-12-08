@@ -99,6 +99,6 @@ Before the merge, a fresh review of the Sprint 8 code (Dec 8) found these; fixed
 - [x] `run_script` waits for the script, never its leftover children (no hang past the limit)
 - [x] `read_webpage` connects only to the address it checked (no DNS rebinding to localhost)
 - [x] A bad calendar event is skipped; it never breaks the morning brief
-- [ ] iCal: quoted parameters containing ":" (Outlook TZIDs), `WKST`, Windows time-zone names
+- [x] iCal: quoted parameters containing ":" (Outlook TZIDs), `WKST`, Windows time-zone names
 - [ ] Text encodings: a page's own charset; script output in the Windows code page
 - [ ] Merge, tag v1.2, walkthrough doc (`docs/WALKTHROUGH-v1.2.md`)
