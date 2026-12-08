@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -13,6 +13,7 @@ from rosie.__main__ import build_registry
 from rosie.brief import build_brief
 from rosie.config import CalendarConfig, RosieConfig
 from rosie.ical import (
+    WINDOWS_ZONES,
     Calendar,
     CalendarError,
     brief_lines,
@@ -20,8 +21,10 @@ from rosie.ical import (
     occurrences_on,
     parse_day,
     parse_ics,
+    split_property,
     unescape,
     unfold,
+    zone_for,
 )
 from rosie.safety import PermissionPolicy, SafetyGate
 from rosie.tasks import TaskStore
@@ -172,6 +175,47 @@ def test_the_brief_survives_an_unexpected_calendar_error(tmp_path: Path) -> None
 
     lines = brief_lines(Exploding(IST, tmp_path / "c.ics"), date(2026, 12, 8))
     assert lines == ["(calendar not read: KeyError, see the log)"]
+
+
+def test_quoted_parameters_may_contain_colons_and_semicolons() -> None:
+    assert split_property('LOCATION;ALTREP="http://x.org/a;b":Hall 2') == (
+        "LOCATION",
+        {"ALTREP": "http://x.org/a;b"},
+        "Hall 2",
+    )
+    outlook = (
+        "UID:o1\nSUMMARY:Seminar\n"
+        'DTSTART;TZID="(UTC+05:30) Chennai, Kolkata, Mumbai, New Delhi":20261208T090000\n'
+        'DTEND;TZID="(UTC+05:30) Chennai, Kolkata, Mumbai, New Delhi":20261208T100000'
+    )
+    assert lines_on(ics(outlook), date(2026, 12, 8)) == ["09:00-10:00 Seminar"]
+
+
+def test_windows_time_zone_names_from_outlook() -> None:
+    meeting = (
+        "UID:o2\nSUMMARY:Standup\n"
+        "DTSTART;TZID=Pacific Standard Time:20261208T090000\n"
+        "DTEND;TZID=Pacific Standard Time:20261208T093000"
+    )
+    # 09:00 in Los Angeles (UTC-8 in December) is 22:30 in India.
+    assert lines_on(ics(meeting), date(2026, 12, 8)) == ["22:30-23:00 Standup"]
+    assert lines_on(ics(meeting.replace("Pacific", "India")), date(2026, 12, 8)) == [
+        "09:00-09:30 Standup"
+    ]
+
+
+def test_every_windows_zone_name_maps_to_a_real_zone() -> None:
+    for windows, iana in WINDOWS_ZONES.items():
+        assert ZoneInfo(iana).key == iana, windows
+
+
+def test_utc_labels_and_unknown_names() -> None:
+    moment = datetime(2026, 12, 8, 9, 0)
+    assert zone_for("(UTC+05:30) Chennai, Kolkata", IST, moment) is IST
+    other = zone_for("(UTC-03:00) Brasilia", IST, moment)
+    assert other.utcoffset(moment) == timedelta(hours=-3)
+    assert zone_for("(UTC) Dublin, Edinburgh", IST, moment).utcoffset(moment) == timedelta(0)
+    assert zone_for("Mars Standard Time", IST, moment) is IST
 
 
 # ---- fetching, cache, brief, tool ---------------------------------------------------
