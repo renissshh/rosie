@@ -82,6 +82,46 @@ class Countdown(BaseModel):
     date: date
 
 
+class WebConfig(BaseModel):
+    """Web search and page reading (docs/HANDS.md). Free and keyless: no account needed."""
+
+    enabled: bool = True  # False removes the web tools entirely
+    max_per_minute: int = Field(default=10, ge=1)  # searches + page reads, all chats together
+    timeout_s: float = Field(default=15.0, gt=0)
+
+
+class CalendarConfig(BaseModel):
+    """Read-only calendar (docs/HANDS.md): an iCal address kept in .env, or a .ics file."""
+
+    ics_url_env: str | None = None  # NAME of the env var with the secret iCal address
+    ics_file: Path | None = None  # or an exported .ics file
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self.ics_url_env or self.ics_file)
+
+
+class ScriptConfig(BaseModel):
+    """A script Rosie may run when asked (always asking first). docs/HANDS.md."""
+
+    command: list[str] = Field(min_length=1)  # [program, arg, ...]; never through a shell
+    cwd: Path | None = None
+    timeout_s: float = Field(default=60.0, gt=0, le=3600)
+
+    @field_validator("command")
+    @classmethod
+    def _command(cls, value: list[str]) -> list[str]:
+        if not value[0].strip():
+            raise ValueError("a script needs a program")
+        return value
+
+
+def _check_names(names: list[str], what: str) -> None:
+    keys = [name.strip().lower() for name in names]
+    if any(not key for key in keys) or len(set(keys)) != len(keys):
+        raise ValueError(f"{what} names must be non-empty and different (case doesn't count)")
+
+
 class RosieConfig(BaseModel):
     data_dir: Path = Field(default_factory=default_data_dir)
     vault_dir: Path | None = None  # Rosie's own vault; defaults to <data_dir>/rosie-vault
@@ -96,6 +136,28 @@ class RosieConfig(BaseModel):
     day_blocks: list[DayBlock] = Field(default_factory=list)  # the orb's Day Ring
     countdowns: list[Countdown] = Field(default_factory=list)  # shown on the Command Deck
     subjects: list[str] = Field(default_factory=list)  # for the study coach, e.g. [DBMS, OS]
+    web: WebConfig = Field(default_factory=WebConfig)
+    # Apps Rosie may open (always asking first): name -> program path, or [program, args].
+    apps: dict[str, str | list[str]] = Field(default_factory=dict)
+    scripts: dict[str, ScriptConfig] = Field(default_factory=dict)  # same rules as apps
+    calendar: CalendarConfig = Field(default_factory=CalendarConfig)
+
+    @field_validator("apps")
+    @classmethod
+    def _apps(cls, value: dict[str, str | list[str]]) -> dict[str, str | list[str]]:
+        _check_names(list(value), "app")
+        for name, command in value.items():
+            parts = [command] if isinstance(command, str) else command
+            if not parts or not all(isinstance(p, str) and p.strip() for p in parts):
+                raise ValueError(f"app '{name}' needs a program path")
+        return value
+
+    @field_validator("scripts")
+    @classmethod
+    def _scripts(cls, value: dict[str, ScriptConfig]) -> dict[str, ScriptConfig]:
+        _check_names(list(value), "script")
+        return value
+
     # Which machine sends the morning brief and nightly review: "here", or "server" when
     # an always-on `rosie server` does it (then this laptop doesn't, so nothing doubles).
     clock: Literal["here", "server"] = "here"

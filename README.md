@@ -11,13 +11,13 @@ Rosie is a personal AI chief of staff that lives on a Windows laptop as a floati
 answers on Telegram from the phone, and keeps her own second brain in a separate
 Obsidian vault. Say "Hey Rosie" and she tells you what matters today.
 
-> Status: **v1.1 "one download"** ([walkthrough](docs/WALKTHROUGH-v1.1.md)). Seven sprints done; see [docs/PLAN.md](docs/PLAN.md) and the [changelog](CHANGELOG.md). Download: [Releases](https://github.com/renissshh/rosie/releases).
+> Status: **v1.2 "hands"** ([walkthrough](docs/WALKTHROUGH-v1.2.md)). Eight sprints done; see [docs/PLAN.md](docs/PLAN.md) and the [changelog](CHANGELOG.md). Download: [Releases](https://github.com/renissshh/rosie/releases).
 
 ![Rosie's orb going through its looks](docs/images/demo.gif)
 
 New here? Read the [user guide](docs/USER-GUIDE.md).
 
-## What she does (v1.1)
+## What she does (v1.2)
 
 - Wake on "Hey Rosie" or Ctrl+Space and brief you: top 3 tasks, schedule, what's overdue
 - Remind you on the desktop or on Telegram, depending on where you are
@@ -25,6 +25,7 @@ New here? Read the [user guide](docs/USER-GUIDE.md).
 - Coach study and training: log sessions, spot skipped subjects, track progression
 - Start automatically at login, with a "Day Ring" orb that shows your day at a glance
 - Install from a GitHub Release: the orb comes ready-built and checksummed; `rosie update-check` says when there's a newer one
+- Search the web and read pages, open your apps and run your scripts (asking first), and read your calendar into the brief ([docs/HANDS.md](docs/HANDS.md))
 
 ## Design choices
 

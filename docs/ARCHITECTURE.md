@@ -27,7 +27,7 @@ Tours: [v0.1 one message end to end](WALKTHROUGH-v0.1.md), [v0.2 memory, tasks, 
 | `rosie.prompt` | System prompt = `SOUL.md` persona + current IST time + available tools. `D:\Rosie\SOUL.md` overrides `config/SOUL.md`. |
 | `rosie.chat` | `rosie chat`: history kept per session (trimmed by whole turns), yes/no prompt for the gate, friendly message when Ollama is down. |
 | `rosie.builtin_tools` | `get_datetime` (IST clock) and `read_note` (user vault, read only, path-guarded, finds notes by name). |
-| `rosie.doctor` | `rosie doctor`: checks Python, `D:\Rosie`, Ollama + model, fallback key (name only), vault, permissions. |
+| `rosie.doctor` | `rosie doctor`: checks Python, `D:\Rosie`, Ollama + model, fallback key (name only), vault, permissions, and the hands (apps, scripts, calendar; web and calendar download only when run as `rosie doctor`). |
 | `rosie.vault` | rosie-vault layout (daily/ tasks/ memory/ study-log/ training-log/) and git sync: commit as "Rosie", pull --rebase, push; offline keeps the local commit. |
 | `rosie.vault_writer` | The only writer: notes in rosie-vault only (no `..`, absolute, drive, UNC, symlink escapes, `.git`, non-`.md`), atomic writes. |
 | `rosie.memory` | Facts: one markdown file per topic in `memory/`, Obsidian block ids (`^a1b2c3`), rebuildable SQLite FTS5 index; remember / update / forget / recall tools. |
@@ -45,6 +45,9 @@ Tours: [v0.1 one message end to end](WALKTHROUGH-v0.1.md), [v0.2 memory, tasks, 
 | `rosie.tts` | sherpa-onnx voices (Kokoro, Piper), default British "kokoro-emma"; models downloaded once to `D:\Rosie\models` with tarfile's safe filter; `rosie voices`, `rosie say`. |
 | `rosie.wakeword` | "Hey Rosie": openWakeWord model (80 ms chunks, threshold, cooldown) or, untrained, the spoken-name fallback (transcribe utterance, wake if it starts with her name, keep the rest as the request). |
 | `rosie.voice_loop` | `rosie voice`: idle -> listening -> thinking -> speaking state machine fed 30 ms frames; 6 s listen timeout; barge-in after ~180 ms of loud speech while she talks; state callback for the orb. |
+| `rosie.web` | `web_search` (DuckDuckGo HTML, no key, rate-limited) and `read_webpage` (public http(s) pages only: every redirect hop's addresses must be global; 2 MB in, 12k chars out). docs/HANDS.md |
+| `rosie.pc` | `open_app` / `run_script`: names from the `apps:` / `scripts:` allowlists only (schema enum), no shell, tier `system` (always asks); scripts time out and their whole process tree is killed. |
+| `rosie.ical` | Read-only calendar from an iCal address (in `.env`) or file: own RFC 5545 subset parser with recurrence, cached last good copy, `calendar_events` tool and the brief's Calendar section. |
 | `rosie.voice_notes` | Telegram voice notes: OGG/Opus -> 16 kHz PCM for speech-to-text and Rosie's replies -> OGG/Opus voice bubbles, via PyAV. |
 
 ## Invariants (each one has a test)
@@ -53,3 +56,5 @@ Tours: [v0.1 one message end to end](WALKTHROUGH-v0.1.md), [v0.2 memory, tasks, 
 2. Secrets never reach logs.
 3. The cloud model is only called when the local model fails.
 4. Denied actions never run, even if the model requests them directly; unknown actions and a broken policy file mean "ask".
+5. Rosie starts no program and runs no script that isn't named in `rosie.yaml`, never through a shell, and never without asking. (`tests/test_pc.py`: unlisted names refused before anything runs; the "system" tier asks even if the YAML says allow)
+6. Rosie's web reading never reaches this PC or the home network: `localhost`, private, link-local and IPv4-mapped addresses are refused, also when a public page redirects there, and the connection goes to the address that was checked, never a second lookup. (`tests/test_web.py`)
