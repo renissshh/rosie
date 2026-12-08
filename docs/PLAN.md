@@ -101,4 +101,4 @@ Before the merge, a fresh review of the Sprint 8 code (Dec 8) found these; fixed
 - [x] A bad calendar event is skipped; it never breaks the morning brief
 - [x] iCal: quoted parameters containing ":" (Outlook TZIDs), `WKST`, Windows time-zone names
 - [x] Text encodings: a page's own charset; script output in the Windows code page
-- [ ] Merge, tag v1.2, walkthrough doc (`docs/WALKTHROUGH-v1.2.md`)
+- [x] Merge, tag v1.2, walkthrough doc (`docs/WALKTHROUGH-v1.2.md`)

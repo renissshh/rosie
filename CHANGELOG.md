@@ -3,6 +3,18 @@
 One section per release tag. `python scripts/release.py check` refuses to tag a
 version that has no section here. Details for each release are in its walkthrough.
 
+## v1.2 "hands" (2026-12-08)
+
+- `web_search`: DuckDuckGo's plain-HTML results, no key, 10 a minute ([HANDS.md](docs/HANDS.md)).
+- `read_webpage`: one public page as plain text. Private and local addresses refused,
+  every redirect checked, and the connection pinned to the checked address.
+- `open_app` and `run_script`: only what you list in rosie.yaml, no shell, always asks;
+  scripts have a time limit and never hang Rosie on a leftover child process.
+- Read-only calendar from a secret iCal address: `calendar_events` and a Calendar section
+  in the morning brief; Google and Outlook feeds, cached for offline mornings.
+- `rosie doctor` checks the hands.
+- [Walkthrough](docs/WALKTHROUGH-v1.2.md).
+
 ## v1.1.1 (2026-12-06)
 
 - Installer runs Rosie through `python.exe -m rosie`, so Windows 11 Smart App Control
