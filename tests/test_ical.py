@@ -149,6 +149,31 @@ def test_bad_lines_are_skipped_not_fatal() -> None:
     ]
 
 
+def test_one_malformed_event_never_hides_the_rest_of_the_day() -> None:
+    bad_until = "UID:a\nSUMMARY:Gym\nDTSTART:20261201T070000\nRRULE:FREQ=DAILY;UNTIL=soon"
+    bad_interval = "UID:b\nSUMMARY:Walk\nDTSTART:20261201T060000\nRRULE:FREQ=DAILY;INTERVAL=x"
+    assert lines_on(ics(bad_until, bad_interval, LAB), date(2026, 12, 8)) == [
+        "10:00-11:00 DBMS lab (Block J, room 4)"
+    ]
+
+
+def test_an_all_day_start_with_a_timed_end_is_still_all_day() -> None:
+    mixed = "UID:c\nSUMMARY:Fest\nDTSTART;VALUE=DATE:20261208\nDTEND:20261210T000000"
+    assert lines_on(ics(mixed), date(2026, 12, 9)) == ["all day: Fest"]
+    assert lines_on(ics(mixed), date(2026, 12, 10)) == []
+    timed_start = "UID:d\nSUMMARY:Viva\nDTSTART:20261208T140000\nDTEND;VALUE=DATE:20261209"
+    assert lines_on(ics(timed_start), date(2026, 12, 8)) == ["14:00 Viva"]
+
+
+def test_the_brief_survives_an_unexpected_calendar_error(tmp_path: Path) -> None:
+    class Exploding(Calendar):
+        def on(self, day: date) -> list:
+            raise KeyError("parser bug")
+
+    lines = brief_lines(Exploding(IST, tmp_path / "c.ics"), date(2026, 12, 8))
+    assert lines == ["(calendar not read: KeyError, see the log)"]
+
+
 # ---- fetching, cache, brief, tool ---------------------------------------------------
 
 URL = "https://calendar.google.com/calendar/ical/secret/basic.ics"
