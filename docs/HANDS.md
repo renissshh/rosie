@@ -43,7 +43,10 @@ What she refuses, because the model picks the link and a page could suggest a ba
 - anything but `http://` and `https://` (no `file://`, so no files from your PC);
 - **private and local addresses**: `localhost` (Ollama, the orb bridge), your router
   (`192.168.x.x`), `10.x`, link-local and cloud metadata addresses. The site name is
-  looked up first and *every* address it gives must be public;
+  looked up first and *every* address it gives must be public, and Rosie then connects
+  to the address she checked (sending the site name in `Host` and to TLS), so a name
+  can't pass the check and then point at `127.0.0.1` ("DNS rebinding"). Behind a proxy
+  (`HTTPS_PROXY` set) the proxy looks names up instead, so this last step is skipped;
 - links with a user name or password in them;
 - redirects to any of the above: every hop is checked again (at most 5 hops);
 - PDFs, images and downloads (only HTML and plain text), and anything over 2 MB.

@@ -20,6 +20,7 @@ Permission: the `web.search` action in config/permissions.yaml (the user chose "
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -174,12 +175,13 @@ def resolve_host(host: str) -> list[str]:
     return sorted({str(info[4][0]) for info in infos})
 
 
-def check_public_url(url: str, resolve: Resolver = resolve_host) -> str:
-    """Refuse anything but http(s) links to public internet addresses.
+def public_address(url: str, resolve: Resolver = resolve_host) -> str:
+    """The address to connect to for `url`, after refusing anything not public.
 
-    The model chooses the link, and a page it read could suggest one, so this stops it
-    from reaching the PC itself (Ollama on localhost, the orb bridge) or the home network
-    (the router's admin page). Every address the name resolves to must be public.
+    Only http(s) links to public internet addresses pass. The model chooses the link, and
+    a page it read could suggest one, so this stops it from reaching the PC itself
+    (Ollama on localhost, the orb bridge) or the home network (the router's admin page).
+    Every address the name resolves to must be public.
     """
     parsed = urlparse(url.strip())
     if parsed.scheme not in {"http", "https"}:
@@ -193,6 +195,8 @@ def check_public_url(url: str, resolve: Resolver = resolve_host) -> str:
         addresses = [str(ipaddress.ip_address(host))]
     except ValueError:
         addresses = resolve(host)
+    if not addresses:
+        raise ToolError(f"couldn't find the site '{host}'")
     for address in addresses:
         ip = ipaddress.ip_address(address.split("%")[0])  # drop an IPv6 zone like %eth0
         if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
@@ -201,7 +205,36 @@ def check_public_url(url: str, resolve: Resolver = resolve_host) -> str:
             raise ToolError(
                 f"'{host}' is a private or local address; Rosie only reads public sites"
             )
+    return addresses[0].split("%")[0]
+
+
+def check_public_url(url: str, resolve: Resolver = resolve_host) -> str:
+    """The link itself, if `public_address` lets it through."""
+    public_address(url, resolve)
     return url.strip()
+
+
+def pinned_request(url: str, address: str) -> tuple[str, dict[str, str], dict[str, str]]:
+    """(url, headers, extensions) that connect to `address` but still ask for `url`'s site.
+
+    Checking a name and then letting the HTTP library look it up again leaves a gap: a
+    name with a very short DNS lifetime can answer with a public address for the check
+    and 127.0.0.1 for the connection ("DNS rebinding"). So Rosie connects to the address
+    she checked, sends the real site name in the Host header, and gives it to TLS as the
+    server name, so the certificate is still checked against the real site.
+    """
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    literal = f"[{address}]" if ":" in address else address
+    netloc = literal if parsed.port is None else f"{literal}:{parsed.port}"
+    pinned = parsed._replace(netloc=netloc).geturl()
+    return pinned, {"Host": parsed.netloc}, {"sni_hostname": host}
+
+
+def proxy_in_use() -> bool:
+    """Is a proxy set in the environment? Then the proxy looks names up, not Rosie."""
+    names = {"http_proxy", "https_proxy", "all_proxy"}
+    return any(key.lower() in names and value for key, value in os.environ.items())
 
 
 _SKIP_TAGS = {"script", "style", "noscript", "svg", "template", "nav", "footer", "form", "iframe"}
@@ -266,17 +299,25 @@ class PageReader:
         http: httpx.Client,
         limiter: RateLimiter | None = None,
         resolve: Resolver = resolve_host,
+        pin: bool = True,
     ) -> None:
         self.http = http  # must not follow redirects itself: each hop is checked here
         self.limiter = limiter or RateLimiter(10, 60.0)
         self.resolve = resolve
+        self.pin = pin  # connect to the checked address (off only behind a proxy)
 
     def _fetch(self, url: str) -> tuple[str, str, bytes]:
         """(final url, content type, body) after checking every redirect hop."""
         for _ in range(MAX_REDIRECTS + 1):
-            check_public_url(url, self.resolve)
+            address = public_address(url, self.resolve)
+            target, headers, extensions = url, {"User-Agent": USER_AGENT}, {}
+            if self.pin:
+                target, host, extensions = pinned_request(url, address)
+                headers |= host
             try:
-                with self.http.stream("GET", url, headers={"User-Agent": USER_AGENT}) as resp:
+                with self.http.stream(
+                    "GET", target, headers=headers, extensions=extensions
+                ) as resp:
                     if resp.is_redirect and "location" in resp.headers:
                         url = urljoin(url, resp.headers["location"])
                         continue

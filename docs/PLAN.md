@@ -97,7 +97,7 @@ This sprint gives her those hands, all free and local, all through the safety ga
 - [x] `rosie doctor` checks the hands: listed apps and scripts exist, web reachable
 Before the merge, a fresh review of the Sprint 8 code (Dec 8) found these; fixed first:
 - [x] `run_script` waits for the script, never its leftover children (no hang past the limit)
-- [ ] `read_webpage` connects only to the address it checked (no DNS rebinding to localhost)
+- [x] `read_webpage` connects only to the address it checked (no DNS rebinding to localhost)
 - [ ] A bad calendar event is skipped; it never breaks the morning brief
 - [ ] iCal: quoted parameters containing ":" (Outlook TZIDs), `WKST`, Windows time-zone names
 - [ ] Text encodings: a page's own charset; script output in the Windows code page
