@@ -54,6 +54,32 @@ countdowns:
 # a subject when it mentions it: "DBMS normal forms 45m" -> DBMS.
 subjects: [DBMS, OS, Java, Maths]
 
+# Web search (docs/HANDS.md): free, no account or key. enabled: false removes it.
+web:
+  enabled: true
+  max_per_minute: 10
+
+# Apps Rosie may open when you ask ("open VS Code"). She asks you first, every time, and
+# can open nothing that isn't listed here (docs/HANDS.md). Name: program, or [program, args].
+apps:
+  notepad: notepad.exe
+  # vscode: "C:/Users/<you>/AppData/Local/Programs/Microsoft VS Code/Code.exe"
+  # obsidian: "C:/Users/<you>/AppData/Local/Programs/Obsidian/Obsidian.exe"
+
+# Scripts Rosie may run when you ask ("run the backup"), asking first, every time. The
+# command is a list (never run through a shell); it's stopped after timeout_s seconds.
+scripts: {}
+
+# Your calendar, read only, in the morning brief and "what's on tomorrow?" (docs/HANDS.md).
+# The secret iCal address goes in .env; here only the variable's NAME. Or use ics_file.
+# calendar:
+#   ics_url_env: ROSIE_CALENDAR_ICS
+#   ics_file: "D:/Rosie/calendar.ics"
+#  backup-notes:
+#    command: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "D:/Rosie/scripts/backup.ps1"]
+#    cwd: "D:/Rosie"
+#    timeout_s: 120
+
 # Always-on server (docs/SERVER.md). "server" = an always-on `rosie server` sends the
 # morning brief and nightly review, so this laptop doesn't.
 clock: here

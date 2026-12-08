@@ -28,15 +28,19 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from pathlib import Path
 
+import httpx
+
 from rosie import __version__
 from rosie.backup import schedule_backups
 from rosie.brief import BRIEF_JOB, MorningBrief, build_brief, coach_notes
 from rosie.builtin_tools import register_builtin_tools
 from rosie.config import RosieConfig, load_config, load_dotenv
 from rosie.context import ContextBuilder
+from rosie.ical import brief_lines, calendar_of, register_calendar_tool
 from rosie.llm import LLMError
 from rosie.memory import FactStore, register_memory_tools
 from rosie.notify import DesktopNotifier, Router
+from rosie.pc import AppLauncher, Script, ScriptRunner, register_app_tool, register_script_tool
 from rosie.prompt import now_in
 from rosie.quiz import register_quiz_tool
 from rosie.ratelimit import RateLimiter
@@ -49,6 +53,7 @@ from rosie.tasks import TaskStore, register_task_tools
 from rosie.tools import ToolRegistry
 from rosie.training import TrainingLog, register_training_tools
 from rosie.vault_writer import VaultWriter
+from rosie.web import PageReader, WebSearch, proxy_in_use, register_web_tools
 
 TELEGRAM_PER_MINUTE = 20
 
@@ -88,7 +93,27 @@ def build_registry(config: RosieConfig, reminders: Reminders | None = None) -> T
     )
     if reminders is not None:
         register_reminder_tools(registry, reminders)
+    if config.web.enabled:
+        register_web_tools(registry, *web_tools(config))
+    register_app_tool(registry, AppLauncher(config.apps))
+    scripts = {n: Script(s.command, s.cwd, s.timeout_s) for n, s in config.scripts.items()}
+    register_script_tool(registry, ScriptRunner(scripts))
+    calendar = calendar_of(config)
+    if calendar is not None:
+        register_calendar_tool(registry, calendar, lambda: today_in(config))
     return registry
+
+
+def calendar_lines(config: RosieConfig) -> Callable[[date], list[str]] | None:
+    calendar = calendar_of(config)
+    return None if calendar is None else (lambda day: brief_lines(calendar, day))
+
+
+def web_tools(config: RosieConfig) -> tuple[WebSearch, PageReader]:
+    """Search and page reading share one client and one per-minute limit."""
+    http = httpx.Client(timeout=config.web.timeout_s, follow_redirects=False)
+    limiter = RateLimiter(config.web.max_per_minute, 60.0)
+    return WebSearch(http, limiter), PageReader(http, limiter, pin=not proxy_in_use())
 
 
 def desktop_or_none() -> DesktopNotifier | None:
@@ -130,9 +155,14 @@ def build_schedule(
         scheduler.drop(REVIEW_JOB)
     else:
         coach = lambda: coach_notes(config.vault_dir, config.subjects, today_in(config))  # noqa: E731
-        MorningBrief(task_store(config), vault_writer(config), notify, reminders, coach).schedule(
-            config.brief_time
-        )
+        MorningBrief(
+            task_store(config),
+            vault_writer(config),
+            notify,
+            reminders,
+            coach,
+            calendar_lines(config),
+        ).schedule(config.brief_time)
         scheduler.on(
             REVIEW_JOB,
             lambda job: (
@@ -525,13 +555,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "doctor":
         from rosie.doctor import report, run_checks
 
-        text, code = report(run_checks(load_config(load_env(args.config))))
+        text, code = report(run_checks(load_config(load_env(args.config)), online=True))
         print(text)
         return code
     if args.command == "brief":
         config = load_config(find_config(args.config))
         coach = lambda: coach_notes(config.vault_dir, config.subjects, today_in(config))  # noqa: E731
-        print(build_brief(task_store(config), coach=coach), end="")
+        print(build_brief(task_store(config), coach=coach, calendar=calendar_lines(config)), end="")
         return 0
     if args.command == "voices":
         from rosie.tts import VOICES
