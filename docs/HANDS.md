@@ -94,7 +94,9 @@ scripts:
   not one string. The model only chooses the name; it can't add arguments.
 - **Asks every time** (`pc.run_script: ask`, tier `system`).
 - **Time limit.** When `timeout_s` passes, Rosie stops the script *and everything it
-  started* (`taskkill /T` on Windows), so a stuck script can't hang her.
+  started* (`taskkill /T` on Windows), so a stuck script can't hang her. She waits for
+  the script itself, never for what it started: a `.bat` that launches a program and
+  exits is reported as finished, and the program keeps running on its own.
 - **What comes back:** "backup-notes finished OK in 4.2 s" (or "failed (exit code 1)" or
   "was stopped after its 120 s limit") plus the last 3,000 characters of its output,
   errors included.

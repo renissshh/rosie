@@ -154,6 +154,22 @@ def test_time_limit_stops_the_script_and_its_children() -> None:
     assert time.monotonic() - began < 20
 
 
+def test_a_child_left_behind_does_not_hold_rosie_past_the_limit() -> None:
+    # The script exits at once (exit 0) but leaves a child that would keep a pipe open
+    # for 60 s. Rosie waits for the script, not the child, and reports its real exit.
+    code = (
+        "import subprocess, sys;"
+        "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'],"
+        " start_new_session=True);"
+        "print('started', flush=True)"
+    )
+    began = time.monotonic()
+    result = run_process(py(code, timeout_s=10))
+    assert time.monotonic() - began < 8
+    assert result.exit_code == 0
+    assert "started" in result.output
+
+
 def test_tail_keeps_the_end() -> None:
     assert tail("  short \n") == "short"
     long = "\n".join(f"line {n}" for n in range(1000))

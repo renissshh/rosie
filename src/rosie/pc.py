@@ -31,6 +31,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -140,10 +141,11 @@ class RunResult:
 
 
 def kill_tree(process: subprocess.Popen) -> None:
-    """Stop a script and everything it started.
+    """Stop a script and everything it started (best effort).
 
-    Killing only the script would leave its children holding the output pipe open, and
-    reading the output would then wait for them (a .ps1 that starts another program).
+    taskkill /T only finds children while their parent is alive, and a child can leave
+    the script's process group, so this can miss some. That is why run_process never
+    waits for children: it waits for the script itself and reads output from a file.
     """
     if sys.platform == "win32":
         subprocess.run(
@@ -158,32 +160,46 @@ def kill_tree(process: subprocess.Popen) -> None:
     process.kill()
 
 
+KILL_GRACE_S = 5.0  # how long to wait for a killed script to actually go
+
+
 def run_process(script: Script) -> RunResult:
-    """Run without a shell, collect stdout and stderr together, stop at the time limit."""
+    """Run without a shell, collect stdout and stderr together, stop at the time limit.
+
+    Output goes to a temporary file, not a pipe. With a pipe, reading the output waits
+    until *every* process holding it has exited, so a script that exits but leaves a
+    child behind (a .bat that starts a program) would hang Rosie with no time limit.
+    With a file, Rosie waits for the script only, then reads whatever was written.
+    """
     started = time.monotonic()
     kwargs: dict = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]
     else:
         kwargs["start_new_session"] = True
-    with subprocess.Popen(  # argv comes only from the user's own allowlist
-        script.command,
-        cwd=script.cwd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        **kwargs,
-    ) as process:
+    with tempfile.TemporaryFile() as out:
+        process = subprocess.Popen(  # argv comes only from the user's own allowlist
+            script.command,
+            cwd=script.cwd,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            **kwargs,
+        )
         try:
-            output, _ = process.communicate(timeout=script.timeout_s)
+            exit_code: int | None = process.wait(timeout=script.timeout_s)
         except subprocess.TimeoutExpired:
             kill_tree(process)
-            output, _ = process.communicate()
-            return RunResult(None, output or "", time.monotonic() - started)
-    return RunResult(process.returncode, output or "", time.monotonic() - started)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=KILL_GRACE_S)
+            exit_code = None
+        out.seek(0)
+        output = decode_output(out.read())
+    return RunResult(exit_code, output, time.monotonic() - started)
+
+
+def decode_output(data: bytes) -> str:
+    return data.decode("utf-8", errors="replace")
 
 
 def tail(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
