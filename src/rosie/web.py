@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import socket
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -293,6 +294,23 @@ def html_to_text(html: str) -> tuple[str, str]:
     return _clean(parser.title), text
 
 
+_META_CHARSET = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([\w.:-]+)""", re.IGNORECASE)
+
+
+def decode_page(body: bytes, header_charset: str | None) -> str:
+    """A page's text in its own encoding: the Content-Type charset, else a <meta charset>
+    near the top, else UTF-8. Older Indian and Japanese sites still send windows-1252 or
+    Shift_JIS, which read as UTF-8 would turn every non-ASCII letter into "?"."""
+    charset = header_charset
+    if not charset:
+        meta = _META_CHARSET.search(body[:4096])
+        charset = meta.group(1).decode("ascii") if meta else None
+    try:
+        return body.decode(charset or "utf-8", errors="replace")
+    except LookupError:  # a charset Python doesn't know
+        return body.decode("utf-8", errors="replace")
+
+
 class PageReader:
     def __init__(
         self,
@@ -306,8 +324,8 @@ class PageReader:
         self.resolve = resolve
         self.pin = pin  # connect to the checked address (off only behind a proxy)
 
-    def _fetch(self, url: str) -> tuple[str, str, bytes]:
-        """(final url, content type, body) after checking every redirect hop."""
+    def _fetch(self, url: str) -> tuple[str, str, str]:
+        """(final url, content type, text) after checking every redirect hop."""
         for _ in range(MAX_REDIRECTS + 1):
             address = public_address(url, self.resolve)
             target, headers, extensions = url, {"User-Agent": USER_AGENT}, {}
@@ -331,7 +349,8 @@ class PageReader:
                         body.extend(chunk)
                         if len(body) > MAX_PAGE_BYTES:
                             break
-                    return url, kind, bytes(body[:MAX_PAGE_BYTES])
+                    page = bytes(body[:MAX_PAGE_BYTES])
+                    return url, kind, decode_page(page, resp.charset_encoding)
             except httpx.HTTPError as exc:
                 raise ToolError(f"couldn't load the page ({exc.__class__.__name__})") from exc
         raise ToolError(f"that link redirects more than {MAX_REDIRECTS} times")
@@ -341,8 +360,7 @@ class PageReader:
         if not self.limiter.allow():
             wait = round(self.limiter.retry_after())
             raise ToolError(f"too many web requests this minute; try again in {wait} s")
-        final, kind, body = self._fetch(url.strip())
-        raw = body.decode("utf-8", errors="replace")
+        final, kind, raw = self._fetch(url.strip())
         if kind == "text/plain":
             title, text = "", raw.strip()
         else:
