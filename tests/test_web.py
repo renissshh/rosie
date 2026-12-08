@@ -15,6 +15,7 @@ from rosie.web import (
     PageReader,
     WebSearch,
     check_public_url,
+    decode_page,
     format_results,
     html_to_text,
     parse_results,
@@ -338,3 +339,23 @@ def test_proxy_in_use_reads_the_environment(monkeypatch: pytest.MonkeyPatch) -> 
     assert not proxy_in_use()
     monkeypatch.setenv("HTTPS_PROXY", "http://10.0.0.1:3128")
     assert proxy_in_use()
+
+
+def test_pages_are_read_in_their_own_charset() -> None:
+    latin = "<p>Café menu: crème brûlée</p>".encode("windows-1252")
+    in_header = httpx.Response(
+        200, content=latin, headers={"content-type": "text/html; charset=windows-1252"}
+    )
+    assert "crème brûlée" in PageReader(site({WIKI: in_header}), resolve=public).read(WIKI)
+    meta = (
+        b'<html><head><meta charset="shift_jis"></head><body><p>'
+        + "東京".encode("shift_jis")
+        + b"</p>"
+    )
+    in_meta = httpx.Response(200, content=meta, headers={"content-type": "text/html"})
+    assert "東京" in PageReader(site({WIKI: in_meta}), resolve=public).read(WIKI)
+
+
+def test_decode_page_falls_back_to_utf8() -> None:
+    assert decode_page("₹ 500".encode(), None) == "₹ 500"
+    assert decode_page("₹ 500".encode(), "no-such-charset") == "₹ 500"

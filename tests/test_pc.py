@@ -18,6 +18,8 @@ from rosie.pc import (
     Script,
     ScriptRunner,
     command_list,
+    console_encoding,
+    decode_output,
     find_program,
     register_app_tool,
     run_process,
@@ -168,6 +170,18 @@ def test_a_child_left_behind_does_not_hold_rosie_past_the_limit() -> None:
     assert time.monotonic() - began < 8
     assert result.exit_code == 0
     assert "started" in result.output
+
+
+def test_output_that_is_not_utf8_is_read_in_the_console_code_page() -> None:
+    cp437 = "café ±".encode("cp437")
+    assert decode_output(cp437, fallback="cp437") == "café ±"
+    assert decode_output("नमस्ते ₹".encode()) == "नमस्ते ₹"  # valid UTF-8 always wins
+    assert console_encoding()  # a codec Python knows, on every OS
+
+
+def test_python_scripts_print_utf8_even_when_piped() -> None:
+    result = run_process(py("print('₹ नमस्ते')"))
+    assert "₹ नमस्ते" in result.output
 
 
 def test_tail_keeps_the_end() -> None:

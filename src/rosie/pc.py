@@ -25,7 +25,9 @@ How it stays safe (docs/HANDS.md):
 
 from __future__ import annotations
 
+import codecs
 import contextlib
+import locale
 import os
 import shutil
 import signal
@@ -184,6 +186,8 @@ def run_process(script: Script) -> RunResult:
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=subprocess.STDOUT,
+            # Python scripts print UTF-8 instead of the ANSI code page when piped.
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
             **kwargs,
         )
         try:
@@ -198,8 +202,29 @@ def run_process(script: Script) -> RunResult:
     return RunResult(exit_code, output, time.monotonic() - started)
 
 
-def decode_output(data: bytes) -> str:
-    return data.decode("utf-8", errors="replace")
+def console_encoding() -> str:
+    """The code page Windows console programs write when their output isn't a console.
+
+    cmd and Windows PowerShell 5.1 write the OEM code page (cp437 on an English or Indian
+    Windows), not UTF-8, so "café" from a .ps1 would otherwise come back as "caf?"."""
+    if sys.platform == "win32":
+        import ctypes
+
+        name = f"cp{ctypes.windll.kernel32.GetOEMCP()}"  # type: ignore[attr-defined]
+    else:
+        name = locale.getpreferredencoding(False)
+    try:
+        return codecs.lookup(name).name
+    except LookupError:
+        return "utf-8"
+
+
+def decode_output(data: bytes, fallback: str | None = None) -> str:
+    """Script output as text: UTF-8 when it is valid UTF-8, else the console code page."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode(fallback or console_encoding(), errors="replace")
 
 
 def tail(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:

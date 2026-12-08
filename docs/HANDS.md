@@ -102,7 +102,8 @@ scripts:
   exits is reported as finished, and the program keeps running on its own.
 - **What comes back:** "backup-notes finished OK in 4.2 s" (or "failed (exit code 1)" or
   "was stopped after its 120 s limit") plus the last 3,000 characters of its output,
-  errors included.
+  errors included. Output is read as UTF-8, or in the console code page when it isn't
+  (what cmd and Windows PowerShell 5.1 write); Python scripts are told to print UTF-8.
 
 ## Your calendar (read only)
 
