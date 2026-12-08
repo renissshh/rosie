@@ -57,4 +57,4 @@ Tours: [v0.1 one message end to end](WALKTHROUGH-v0.1.md), [v0.2 memory, tasks, 
 3. The cloud model is only called when the local model fails.
 4. Denied actions never run, even if the model requests them directly; unknown actions and a broken policy file mean "ask".
 5. Rosie starts no program and runs no script that isn't named in `rosie.yaml`, never through a shell, and never without asking. (`tests/test_pc.py`: unlisted names refused before anything runs; the "system" tier asks even if the YAML says allow)
-6. Rosie's web reading never reaches this PC or the home network: `localhost`, private, link-local and IPv4-mapped addresses are refused, also when a public page redirects there. (`tests/test_web.py`)
+6. Rosie's web reading never reaches this PC or the home network: `localhost`, private, link-local and IPv4-mapped addresses are refused, also when a public page redirects there, and the connection goes to the address that was checked, never a second lookup. (`tests/test_web.py`)

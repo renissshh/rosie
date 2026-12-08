@@ -18,6 +18,8 @@ from rosie.web import (
     format_results,
     html_to_text,
     parse_results,
+    pinned_request,
+    proxy_in_use,
     register_web_tools,
 )
 
@@ -158,11 +160,16 @@ def public(host: str) -> list[str]:
     )
 
 
+def asked_for(request: httpx.Request) -> str:
+    """The link Rosie meant: the request goes to an address, the site is in Host."""
+    return str(request.url.copy_with(netloc=request.headers["host"].encode()))
+
+
 def site(routes: dict[str, httpx.Response], seen: list | None = None) -> httpx.Client:
     def handler(request: httpx.Request) -> httpx.Response:
         if seen is not None:
-            seen.append(str(request.url))
-        return routes.get(str(request.url), httpx.Response(404))
+            seen.append(asked_for(request))
+        return routes.get(asked_for(request), httpx.Response(404))
 
     return httpx.Client(transport=httpx.MockTransport(handler))
 
@@ -286,3 +293,48 @@ def test_read_webpage_tool_registered_with_web_search(tmp_path) -> None:
     registry = build_registry(RosieConfig(data_dir=tmp_path))
     tool = registry.get("read_webpage")
     assert tool.action == "web.search" and tool.tier == "read"
+
+
+def test_rosie_connects_to_the_address_she_checked() -> None:
+    # DNS rebinding: the name answers a public address for the check, 127.0.0.1 later.
+    # Rosie never looks it up twice: she connects to the checked address.
+    sent: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return html()
+
+    lookups: list[str] = []
+
+    def rebinding(host: str) -> list[str]:  # public for Rosie's checks, local after that
+        lookups.append(host)
+        return ["93.184.216.34"] if len(lookups) <= 2 else ["127.0.0.1"]
+
+    reader = PageReader(httpx.Client(transport=httpx.MockTransport(handler)), resolve=rebinding)
+    page = reader.read("https://rebind.example:8443/wiki?x=1")
+    assert "Source: https://rebind.example:8443/wiki?x=1" in page
+    (request,) = sent
+    assert str(request.url) == "https://93.184.216.34:8443/wiki?x=1"
+    assert request.headers["host"] == "rebind.example:8443"
+    assert request.extensions["sni_hostname"] == "rebind.example"  # certificate check
+    assert len(lookups) == 2  # nothing looked the name up again to connect
+
+
+def test_pinned_request_handles_ipv6_and_default_ports() -> None:
+    url, headers, ext = pinned_request("https://example.com/a", "2606:2800:220:1::1")
+    assert url == "https://[2606:2800:220:1::1]/a"
+    assert headers == {"Host": "example.com"} and ext == {"sni_hostname": "example.com"}
+
+
+def test_a_name_with_no_addresses_is_refused() -> None:
+    with pytest.raises(ToolError, match="couldn't find"):
+        check_public_url("https://nothing.example/", lambda host: [])
+
+
+def test_proxy_in_use_reads_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("all_proxy", raising=False)
+    assert not proxy_in_use()
+    monkeypatch.setenv("HTTPS_PROXY", "http://10.0.0.1:3128")
+    assert proxy_in_use()
