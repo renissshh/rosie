@@ -15,7 +15,7 @@ only in `.env`, referenced by variable name. A copy of the last good download is
 The parser is small and handles what calendars really send: folded lines, escaped text,
 quoted parameters, UTC / TZID (IANA, Windows names and Outlook "(UTC+05:30) ..." labels) /
 floating / all-day times, cancelled events, moved occurrences
-(RECURRENCE-ID), EXDATE, and RRULE with FREQ DAILY / WEEKLY (BYDAY) / MONTHLY / YEARLY,
+(RECURRENCE-ID), EXDATE, and RRULE with FREQ DAILY / WEEKLY (BYDAY, WKST) / MONTHLY / YEARLY,
 INTERVAL, COUNT and UNTIL. Rules it can't follow (e.g. "second Monday") show only their
 first occurrence rather than guessing.
 """
@@ -292,6 +292,8 @@ def _supported(rule: dict[str, str]) -> bool:
     extra = set(rule) - {"FREQ", "INTERVAL", "COUNT", "UNTIL", "BYDAY", "WKST"}
     if extra:
         return False
+    if rule.get("WKST", "MO") not in _WEEKDAYS:
+        return False
     if "BYDAY" in rule:  # only plain weekdays on a weekly rule ("MO,WE"), not "2MO"
         return rule["FREQ"] == "WEEKLY" and all(d in _WEEKDAYS for d in rule["BYDAY"].split(","))
     return True
@@ -318,12 +320,15 @@ def _starts(event: Event, zone: ZoneInfo) -> Iterator[datetime | date]:
                 yield first_day + timedelta(days=n * interval)
         elif freq == "WEEKLY":
             byday = rule.get("BYDAY", _WEEKDAYS[first_day.weekday()])
-            weekdays = sorted(_WEEKDAYS.index(d) for d in byday.split(","))
-            week0 = first_day - timedelta(days=first_day.weekday())
+            # Weeks start on WKST (Monday unless the rule says otherwise). It matters for
+            # "every 2 weeks on SU,MO": with WKST=SU those two days are in the same week.
+            wkst = _WEEKDAYS.index(rule.get("WKST", "MO"))
+            offsets = sorted((_WEEKDAYS.index(d) - wkst) % 7 for d in byday.split(","))
+            week0 = first_day - timedelta(days=(first_day.weekday() - wkst) % 7)
             for n in range(MAX_STEPS):
                 week = week0 + timedelta(weeks=n * interval)
-                for wd in weekdays:
-                    day = week + timedelta(days=wd)
+                for offset in offsets:
+                    day = week + timedelta(days=offset)
                     if day >= first_day:
                         yield day
         else:

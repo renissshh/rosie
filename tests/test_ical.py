@@ -218,6 +218,24 @@ def test_utc_labels_and_unknown_names() -> None:
     assert zone_for("Mars Standard Time", IST, moment) is IST
 
 
+def test_fortnightly_rules_count_weeks_from_wkst() -> None:
+    # Dec 6, 2026 is a Sunday. Every 2 weeks on Sunday and Monday, weeks starting Sunday:
+    # Sun 6 + Mon 7 are one week, then Sun 20 + Mon 21.
+    rule = "UID:w\nSUMMARY:Tutor\nDTSTART:20261206T180000\nRRULE:FREQ=WEEKLY;INTERVAL=2;"
+    sunday_weeks = ics(rule + "WKST=SU;BYDAY=SU,MO")
+    on = [d for d in range(6, 23) if lines_on(sunday_weeks, date(2026, 12, d))]
+    assert on == [6, 7, 20, 21]
+    # The default Monday-start week puts Mon 7 in the *next* week, which is skipped.
+    monday_weeks = ics(rule + "BYDAY=SU,MO")
+    assert [d for d in range(6, 23) if lines_on(monday_weeks, date(2026, 12, d))] == [6, 14, 20]
+
+
+def test_a_bad_wkst_shows_only_the_first_occurrence() -> None:
+    odd = "UID:z\nSUMMARY:X\nDTSTART:20261207T100000\nRRULE:FREQ=WEEKLY;WKST=XX"
+    assert lines_on(ics(odd), date(2026, 12, 7)) == ["10:00 X"]
+    assert lines_on(ics(odd), date(2026, 12, 14)) == []
+
+
 # ---- fetching, cache, brief, tool ---------------------------------------------------
 
 URL = "https://calendar.google.com/calendar/ical/secret/basic.ics"
