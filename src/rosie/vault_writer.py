@@ -12,13 +12,19 @@ Every path goes through `VaultWriter.resolve`, which refuses:
   on top of the config check that keeps the two vaults apart
 
 Writes are atomic (temp file + rename), so a crash never leaves half a note.
+Read-modify-write (append, ticking a task, editing a fact) holds a per-file lock,
+so the Telegram thread, the scheduler and the orb can't overwrite each other's
+lines. The lock is per process; the scheduler already makes sure two Rosie
+processes don't run the same job.
 """
 
 from __future__ import annotations
 
 import os
 import tempfile
-from collections.abc import Iterable
+import threading
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 # Device names Windows reserves in every folder, with any extension ("con.md" too).
@@ -36,6 +42,16 @@ def windows_name_problem(name: str) -> str | None:
     if name.split(".")[0].strip().lower() in RESERVED_NAMES:
         return f"'{name}' is a reserved device name on Windows"
     return None
+
+
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_for(path: Path) -> threading.RLock:
+    key = os.path.normcase(str(path))  # Windows: Tasks.md and tasks.md are one file
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(key, threading.RLock())
 
 
 class VaultPathError(ValueError):
@@ -68,6 +84,13 @@ class VaultWriter:
                 raise VaultPathError(f"'{rel}' is inside your own vault, which is read only")
         return target
 
+    @contextmanager
+    def locked(self, rel: str) -> Iterator[Path]:
+        """Hold this note's lock while you read it, change it and write it back."""
+        target = self.resolve(rel)
+        with _lock_for(target):
+            yield target
+
     def write(self, rel: str, text: str) -> Path:
         target = self.resolve(rel)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -82,11 +105,11 @@ class VaultWriter:
         return target
 
     def append(self, rel: str, text: str) -> Path:
-        target = self.resolve(rel)
-        existing = target.read_text(encoding="utf-8") if target.exists() else ""
-        if existing and not existing.endswith("\n"):
-            existing += "\n"
-        return self.write(rel, existing + text)
+        with self.locked(rel) as target:
+            existing = target.read_text(encoding="utf-8") if target.exists() else ""
+            if existing and not existing.endswith("\n"):
+                existing += "\n"
+            return self.write(rel, existing + text)
 
     def read(self, rel: str) -> str:
         return self.resolve(rel).read_text(encoding="utf-8")

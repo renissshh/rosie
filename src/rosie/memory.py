@@ -115,46 +115,52 @@ class FactStore:
     # ---- remember / update / forget ---------------------------------------
     def remember(self, text: str, topic: str = "general") -> Fact:
         text, topic = _clean(text), slug(topic)
-        lines = self._lines(topic) or [f"# {topic}", ""]
-        for _, fact in self._parse(topic, lines):
-            if fact.text.lower() == text.lower():
-                return fact  # already known: no duplicate
-        taken = {f.id for f in self.all()}
-        new_id = secrets.token_hex(3)
-        while new_id in taken:
+        with self.writer.locked(self._rel(topic)):
+            lines = self._lines(topic) or [f"# {topic}", ""]
+            for _, fact in self._parse(topic, lines):
+                if fact.text.lower() == text.lower():
+                    return fact  # already known: no duplicate
+            taken = {f.id for f in self.all()}
             new_id = secrets.token_hex(3)
-        fact = Fact(new_id, topic, text)
-        lines.append(fact.line())
-        self._save(topic, lines)
+            while new_id in taken:
+                new_id = secrets.token_hex(3)
+            fact = Fact(new_id, topic, text)
+            lines.append(fact.line())
+            self._save(topic, lines)
         return fact
 
     def update(self, fact_id: str, text: str) -> Fact:
         old = self.get(fact_id)
         new = Fact(fact_id, old.topic, _clean(text))
-        lines = self._lines(old.topic)
-        for i, fact in self._parse(old.topic, lines):
-            if fact.id == fact_id:
-                lines[i] = new.line()
-        self._save(old.topic, lines)
+        with self.writer.locked(self._rel(old.topic)):
+            lines = self._lines(old.topic)
+            for i, fact in self._parse(old.topic, lines):
+                if fact.id == fact_id:
+                    lines[i] = new.line()
+            self._save(old.topic, lines)
         return new
 
     def forget(self, fact_id: str) -> Fact:
         """Remove the fact's line. It stays recoverable in rosie-vault's git history."""
         old = self.get(fact_id)
-        lines = self._lines(old.topic)
-        drop = {i for i, fact in self._parse(old.topic, lines) if fact.id == fact_id}
-        self._save(old.topic, [line for i, line in enumerate(lines) if i not in drop])
+        with self.writer.locked(self._rel(old.topic)):
+            lines = self._lines(old.topic)
+            drop = {i for i, fact in self._parse(old.topic, lines) if fact.id == fact_id}
+            self._save(old.topic, [line for i, line in enumerate(lines) if i not in drop])
         return old
 
     # ---- SQLite index ----------------------------------------------------
     def _connect(self) -> sqlite3.Connection:
         self.index_path.parent.mkdir(parents=True, exist_ok=True)
-        return sqlite3.connect(self.index_path)
+        return sqlite3.connect(self.index_path, timeout=30)
 
     def reindex(self) -> int:
         """Rebuild the index from the markdown files. Returns the number of facts."""
         facts = self.all()
         with closing(self._connect()) as db, db:
+            # One transaction for the whole rebuild: Python's sqlite3 would otherwise run
+            # DROP/CREATE on their own, and a search in another thread could find no table.
+            db.execute("BEGIN IMMEDIATE")
             db.execute("DROP TABLE IF EXISTS facts")
             db.execute("DROP TABLE IF EXISTS facts_fts")
             db.execute("CREATE TABLE facts (id TEXT PRIMARY KEY, topic TEXT, text TEXT)")

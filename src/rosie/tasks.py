@@ -153,11 +153,11 @@ class TaskStore:
         path = self.writer.root / TASKS_FILE
         return path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
 
-    def _parsed(self) -> list[tuple[int, Task]]:
+    def _parsed(self, lines: list[str] | None = None) -> list[tuple[int, Task]]:
         """(line number, task) for every task line, each with an id no other line has."""
         found: list[tuple[int, Task]] = []
         seen: set[str] = set()
-        for number, line in enumerate(self._lines()):
+        for number, line in enumerate(self._lines() if lines is None else lines):
             task = parse_line(line)
             if task is None:
                 continue
@@ -185,28 +185,30 @@ class TaskStore:
             raise TaskError("a task needs a title")
         if priority is not None and priority not in PRIORITY_EMOJI:
             raise TaskError("priority must be high, medium or low")
-        taken = {t.id for t in self.all()}
-        new_id = secrets.token_hex(3)
-        while new_id in taken:
-            new_id = secrets.token_hex(3)
         due_date = parse_due(due, self.today()) if due else None
-        task = Task(new_id, title, due_date, priority, created=self.today())
-        lines = self._lines() or ["# tasks", ""]
-        lines.append(task.line())
-        self.writer.write(TASKS_FILE, "\n".join(lines) + "\n")
+        with self.writer.locked(TASKS_FILE):
+            taken = {t.id for t in self.all()}
+            new_id = secrets.token_hex(3)
+            while new_id in taken:
+                new_id = secrets.token_hex(3)
+            task = Task(new_id, title, due_date, priority, created=self.today())
+            lines = self._lines() or ["# tasks", ""]
+            lines.append(task.line())
+            self.writer.write(TASKS_FILE, "\n".join(lines) + "\n")
         return task
 
     def complete(self, task_id: str) -> Task:
-        match = next(((n, t) for n, t in self._parsed() if t.id == task_id), None)
-        if match is None:
-            raise TaskError(f"no task with id {task_id}")
-        number, task = match
-        if task.done:
-            return task
-        finished = replace(task, done=True, done_on=self.today())
-        lines = self._lines()
-        lines[number] = finished.line()  # only this line, and it now carries its own ^id
-        self.writer.write(TASKS_FILE, "\n".join(lines) + "\n")
+        with self.writer.locked(TASKS_FILE):
+            lines = self._lines()
+            match = next(((n, t) for n, t in self._parsed(lines) if t.id == task_id), None)
+            if match is None:
+                raise TaskError(f"no task with id {task_id}")
+            number, task = match
+            if task.done:
+                return task
+            finished = replace(task, done=True, done_on=self.today())
+            lines[number] = finished.line()  # only this line, and it now carries its own ^id
+            self.writer.write(TASKS_FILE, "\n".join(lines) + "\n")
         return finished
 
     def open_tasks(self) -> list[Task]:
