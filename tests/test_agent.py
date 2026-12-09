@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from rosie.agent import STEP_CAP_NOTICE, Agent, GateDecision, ToolCallLog
+from rosie.agent import STEP_CAP_NOTICE, Agent, GateDecision, ToolCallLog, ToolStep
 from rosie.llm import ChatResult, ToolCall
 from rosie.tools import ToolRegistry
 
@@ -128,3 +128,16 @@ def test_tool_call_log_is_json_lines(registry, tmp_path):
 def test_max_steps_must_be_positive(registry):
     with pytest.raises(ValueError):
         Agent(ScriptedLLM(), registry, max_steps=0)
+
+
+def test_tool_call_log_masks_secrets(tmp_path):
+    """ "Remember my key gsk_..." must not leave the key in tool_calls.jsonl."""
+    key = "gsk_" + "k3Y" * 12
+    path = tmp_path / "tool_calls.jsonl"
+    ToolCallLog(path).write(
+        ToolStep("remember_fact", {"text": f"my groq key is {key}"}, "ok", f"saved: {key}")
+    )
+    line = path.read_text(encoding="utf-8")
+    assert key not in line
+    entry = json.loads(line)  # still valid JSON
+    assert entry["arguments"]["text"] == "my groq key is ***"

@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol
 
 from rosie.llm import ChatModel, ToolCall
+from rosie.logging_setup import mask_secrets
 from rosie.tools import Tool, ToolError, ToolRegistry
 
 log = logging.getLogger("rosie.agent")
@@ -71,7 +72,10 @@ class AgentResult:
 
 
 class ToolCallLog:
-    """Appends each tool step as one JSON line (e.g. D:\\Rosie\\logs\\tool_calls.jsonl)."""
+    """Appends each tool step as one JSON line (e.g. D:\\Rosie\\logs\\tool_calls.jsonl).
+
+    Secrets are masked first: "remember my key sk-..." must not leave the key on disk.
+    """
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -79,7 +83,7 @@ class ToolCallLog:
     def write(self, step: ToolStep) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(asdict(step), ensure_ascii=False) + "\n")
+            f.write(mask_secrets(json.dumps(asdict(step), ensure_ascii=False)) + "\n")
 
 
 def _assistant_message(text: str | None, calls: list[ToolCall]) -> dict[str, Any]:
