@@ -108,7 +108,7 @@ No new sprint chosen yet, so this is review-and-fix only. A fresh, independent r
 Sprint 1 to 6 code (never reviewed before) found these. Each is fixed with a test first.
 - [x] Scheduler: two Rosie processes can't fire one job twice; a crash mid-run retries; the tick loop survives database errors
 - [x] Reminders: a failed notification never loses the reminder (follow-up is set first)
-- [ ] Tasks: one bad date in the file can't break every task feature; markers typed in a title can't fake a due date or priority; completing ticks exactly one task
+- [x] Tasks: one bad date in the file can't break every task feature; markers typed in a title can't fake a due date or priority; completing ticks exactly one task
 - [ ] Secrets: masked in exception tracebacks and in `tool_calls.jsonl`; Groq (`gsk_`) and Hugging Face (`hf_`) keys
 - [ ] `permissions.yaml` with a list or map value fails closed instead of crashing
 - [ ] Vault overlap guard follows symlinks/junctions; vault paths refuse Windows stream names (`a:b`), reserved names (`CON`), trailing dots and spaces

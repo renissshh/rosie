@@ -5,12 +5,18 @@
 
 ⏫ high, 🔼 medium, 🔽 low priority; 📅 due date; ➕ created; ✅ completed; ^id an
 Obsidian block id. So the same file works in Obsidian (with or without that
-plugin) and for Rosie. Lines without an id still count (id derived from text).
+plugin) and for Rosie. Lines without an id still count (id derived from text;
+two lines with the same text get different ids, so completing ticks just one).
+
+The file is also edited by hand in Obsidian, so reading is forgiving: a date that
+doesn't exist (`📅 2026-02-30`) is left visible in the title instead of breaking
+every task feature.
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import secrets
 from collections.abc import Callable
@@ -32,7 +38,11 @@ _DUE = re.compile(r"\s*📅\s*(\d{4}-\d{2}-\d{2})")
 _DONE = re.compile(r"\s*✅\s*(\d{4}-\d{2}-\d{2})")
 _CREATED = re.compile(r"\s*➕\s*(\d{4}-\d{2}-\d{2})")
 _PRIO = re.compile(r"\s*([⏫🔼🔽])")
+_MARKERS = re.compile(r"[⏫🔼🔽📅✅➕]")
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+
+log = logging.getLogger("rosie.tasks")
 
 
 class TaskError(ValueError):
@@ -94,26 +104,43 @@ def parse_due(text: str, today: date) -> date:
         raise TaskError(f"can't read due date '{text}'; use YYYY-MM-DD or 'tomorrow'") from None
 
 
+def _take_date(pattern: re.Pattern[str], body: str) -> tuple[date | None, str]:
+    """The marker's date and the body without it. A date that doesn't exist stays put."""
+    m = pattern.search(body)
+    if not m:
+        return None, body
+    try:
+        value = date.fromisoformat(m[1])
+    except ValueError:
+        log.warning("task line has an impossible date %r; left in the title", m[1])
+        return None, body
+    return value, pattern.sub("", body)
+
+
+def _derived_id(title: str, copy: int = 0) -> str:
+    text = title if copy == 0 else f"{title}#{copy}"
+    return hashlib.sha1(text.encode()).hexdigest()[:6]
+
+
 def parse_line(line: str) -> Task | None:
     m = _LINE.match(line)
     if not m:
         return None
     body = m["body"]
-    due = _DUE.search(body)
-    done = _DONE.search(body)
+    due, body = _take_date(_DUE, body)
+    done_on, body = _take_date(_DONE, body)
+    created, body = _take_date(_CREATED, body)
     prio = _PRIO.search(body)
-    created = _CREATED.search(body)
-    for pattern in (_DUE, _DONE, _CREATED, _PRIO):
-        body = pattern.sub("", body)
-    title = body.strip()
+    body = _PRIO.sub("", body)
+    title = " ".join(body.split())
     return Task(
-        id=m["id"] or hashlib.sha1(title.encode()).hexdigest()[:6],
+        id=m["id"] or _derived_id(title),
         title=title,
-        due=date.fromisoformat(due[1]) if due else None,
+        due=due,
         priority=_EMOJI_PRIORITY.get(prio[1]) if prio else None,  # type: ignore[arg-type]
         done=m["done"] in "xX",
-        done_on=date.fromisoformat(done[1]) if done else None,
-        created=date.fromisoformat(created[1]) if created else None,
+        done_on=done_on,
+        created=created,
     )
 
 
@@ -126,8 +153,24 @@ class TaskStore:
         path = self.writer.root / TASKS_FILE
         return path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
 
+    def _parsed(self) -> list[tuple[int, Task]]:
+        """(line number, task) for every task line, each with an id no other line has."""
+        found: list[tuple[int, Task]] = []
+        seen: set[str] = set()
+        for number, line in enumerate(self._lines()):
+            task = parse_line(line)
+            if task is None:
+                continue
+            copy = 0
+            while task.id in seen:  # same text twice, or a ^id pasted twice
+                copy += 1
+                task = replace(task, id=_derived_id(task.title, copy))
+            seen.add(task.id)
+            found.append((number, task))
+        return found
+
     def all(self) -> list[Task]:
-        return [t for line in self._lines() if (t := parse_line(line))]
+        return [task for _, task in self._parsed()]
 
     def get(self, task_id: str) -> Task:
         for task in self.all():
@@ -136,7 +179,8 @@ class TaskStore:
         raise TaskError(f"no task with id {task_id}")
 
     def add(self, title: str, due: str | None = None, priority: Priority | None = None) -> Task:
-        title = " ".join(title.split())
+        # Marker emoji typed in the title would be read back as a fake due date or priority.
+        title = " ".join(_MARKERS.sub(" ", title).split())
         if not title:
             raise TaskError("a task needs a title")
         if priority is not None and priority not in PRIORITY_EMOJI:
@@ -153,14 +197,15 @@ class TaskStore:
         return task
 
     def complete(self, task_id: str) -> Task:
-        task = self.get(task_id)
+        match = next(((n, t) for n, t in self._parsed() if t.id == task_id), None)
+        if match is None:
+            raise TaskError(f"no task with id {task_id}")
+        number, task = match
         if task.done:
             return task
         finished = replace(task, done=True, done_on=self.today())
-        lines = [
-            finished.line() if (t := parse_line(line)) and t.id == task_id else line
-            for line in self._lines()
-        ]
+        lines = self._lines()
+        lines[number] = finished.line()  # only this line, and it now carries its own ^id
         self.writer.write(TASKS_FILE, "\n".join(lines) + "\n")
         return finished
 

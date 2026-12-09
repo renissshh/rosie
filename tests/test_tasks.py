@@ -117,3 +117,41 @@ def test_tools_end_to_end_and_allowed(tmp_path):
     gate = SafetyGate(PermissionPolicy.load())
     for name in ("add_task", "list_tasks", "complete_task"):
         assert gate.decision_for(reg.get(name)) == "allow", name
+
+
+def hand_written(store, *lines):
+    store.writer.write(TASKS_FILE, "\n".join(["# tasks", "", *lines]) + "\n")
+
+
+def test_impossible_date_typed_in_obsidian_breaks_nothing(store):
+    hand_written(store, "- [ ] Lab record 📅 2026-02-30", "- [ ] Pay fee 📅 2026-11-20")
+    titles = {t.title: t for t in store.open_tasks()}
+    assert titles["Lab record 📅 2026-02-30"].due is None  # left visible, not dropped
+    assert [t.title for t in store.overdue()] == ["Pay fee"]
+    store.complete(titles["Lab record 📅 2026-02-30"].id)
+    assert [t.title for t in store.open_tasks()] == ["Pay fee"]
+
+
+def test_markers_typed_in_a_title_cannot_fake_due_or_priority(store):
+    task = store.add("Buy 🔽 arrow keys 📅 2099-01-01 cover", due="tomorrow")
+    again = store.get(task.id)
+    assert again.title == "Buy arrow keys 2099-01-01 cover"
+    assert again.due == date(2026, 11, 27)
+    assert again.priority is None
+
+
+def test_same_text_twice_completes_one_line_only(store):
+    hand_written(store, "- [ ] Call mom", "- [ ] Call mom")
+    first, second = store.open_tasks()
+    assert first.id != second.id
+    store.complete(second.id)
+    assert [t.done for t in store.all()] == [False, True]
+    store.complete(first.id)
+    assert [t.done for t in store.all()] == [True, True]
+
+
+def test_done_copy_above_does_not_hide_the_open_one(store):
+    hand_written(store, "- [x] Call mom", "- [ ] Call mom")
+    (open_task,) = store.open_tasks()
+    assert store.complete(open_task.id).done
+    assert store.open_tasks() == []
