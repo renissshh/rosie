@@ -116,4 +116,5 @@ Sprint 1 to 6 code (never reviewed before) found these. Each is fixed with a tes
 - [x] Nightly review: "2.5 km" and "1,500" are not split into separate tasks
 - [x] Prompt-injected pages can't make Rosie send your notes out: a link she builds herself needs a yes (`web.new_link`)
 - [x] No lost lines when Telegram, the scheduler and the orb write one note at once; memory index rebuilds in one transaction
-- [x] Merge, tag v1.2.1, CHANGELOG
+- [x] CHANGELOG and version bump for v1.2.1 (on `dev`, CI green)
+- [ ] Merge, tag v1.2.1 **[needs you: a yes]** (not a planned sprint, so the nightly run did not release it on its own)
