@@ -29,6 +29,8 @@ def note(review, day):
         ("DBMS, gym; laundry, extra", ["DBMS", "gym", "laundry"]),
         ("- DBMS\n- gym", ["DBMS", "gym"]),
         ("", []),
+        ("1.DBMS 2)gym", ["DBMS", "gym"]),
+        ("Run 2.5 km; pay 1,500 rent", ["Run 2.5 km", "pay 1,500 rent"]),
     ],
 )
 def test_split_items(text, items):

@@ -28,7 +28,9 @@ QUESTIONS = (
     "What are tomorrow's top 3?",
 )
 REVIEW_JOB = "nightly_review"
-_SPLIT = re.compile(r"\s*(?:\n|;|,|\b\d+[.)]\s*)\s*")
+# Items end at a newline, ";" or ",", or start with "1." / "2)". A comma between
+# digits ("1,500") and a number followed by a digit ("2.5 km") are not breaks.
+_SPLIT = re.compile(r"\s*(?:\n|;|(?<!\d),|,(?!\d)|(?:^|(?<=\s))\d{1,2}[.)](?!\d))\s*")
 
 
 def split_items(text: str, limit: int = 3) -> list[str]:

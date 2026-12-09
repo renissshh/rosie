@@ -113,5 +113,5 @@ Sprint 1 to 6 code (never reviewed before) found these. Each is fixed with a tes
 - [x] `permissions.yaml` with a list or map value fails closed instead of crashing
 - [x] Vault overlap guard follows symlinks/junctions; vault paths refuse Windows stream names (`a:b`), reserved names (`CON`), trailing dots and spaces
 - [x] Repeating reminders: the first run matches the repeat days; no double run when clocks go back (DST zones)
-- [ ] Nightly review: "2.5 km" and "1,500" are not split into separate tasks
+- [x] Nightly review: "2.5 km" and "1,500" are not split into separate tasks
 - [ ] Merge, tag v1.2.1, CHANGELOG
