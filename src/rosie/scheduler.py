@@ -11,6 +11,12 @@ Times are stored in UTC and recurrence is computed in the user's zone (IST).
 Missed runs (laptop off) are merged: the job runs once, then moves to its next
 future time. A handler that crashes is logged and the job still moves on, so one
 bad job can't block the others.
+
+Several Rosie processes may share one database (`rosie serve` and `rosie telegram`
+at the same time). So a due job is *claimed* before it runs: one UPDATE moves its
+`next_run` on, and only the process whose UPDATE changed the row runs the job.
+A one-off job is not deleted when claimed but leased for `LEASE`; it is deleted
+after its handler returns. If the process dies mid-run, the job runs again later.
 """
 
 from __future__ import annotations
@@ -37,6 +43,7 @@ _WEEKLY = re.compile(r"weekly:([a-z,]+)@(\d{1,2}):(\d{2})")
 _EVERY = re.compile(r"every:(\d+)m")
 
 Handler = Callable[["Job"], None]
+LEASE = timedelta(minutes=5)  # a claimed one-off job runs again if not finished by then
 
 
 class ScheduleError(ValueError):
@@ -124,7 +131,8 @@ class Scheduler:
 
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        return sqlite3.connect(self.db_path)
+        # Another Rosie process may be writing: wait for its lock instead of failing.
+        return sqlite3.connect(self.db_path, timeout=30)
 
     def on(self, kind: str, handler: Handler) -> None:
         self.handlers[kind] = handler
@@ -185,6 +193,15 @@ class Scheduler:
                 (_utc(at).isoformat(), job_id),
             )
 
+    def _claim(self, job: Job, until: datetime) -> bool:
+        """Move a due job to `until`, only if nobody else moved it first. True if we won."""
+        with closing(self._connect()) as db, db:
+            changed = db.execute(
+                "UPDATE jobs SET next_run = ? WHERE id = ? AND next_run = ?",
+                (_utc(until).isoformat(), job.id, job.next_run.isoformat()),
+            ).rowcount
+        return changed == 1
+
     def run_pending(self) -> list[Job]:
         """Run every job that is due now. Returns the jobs that ran."""
         now = self.now()
@@ -196,22 +213,33 @@ class Scheduler:
             if handler is None:
                 log.error("no handler for job kind %r; leaving job %s", job.kind, job.id)
                 continue
+            following = next_after(job.rule, now, self.zone)
+            claimed_until = _utc(following if following is not None else now + LEASE)
+            if not self._claim(job, claimed_until):
+                continue  # another Rosie process took it
             try:
                 handler(job)
             except Exception:
                 log.exception("job %s (%s) failed", job.id, job.kind)
             ran.append(job)
-            if self.get(job.id) != job:
-                continue  # the handler itself cancelled or rescheduled it (e.g. snooze)
-            following = next_after(job.rule, now, self.zone)
             if following is None:
-                self.cancel(job.id)
-            else:
-                self.reschedule(job.id, following)
+                # One-off: done, unless the handler moved it itself (e.g. snooze).
+                with closing(self._connect()) as db, db:
+                    db.execute(
+                        "DELETE FROM jobs WHERE id = ? AND next_run = ?",
+                        (job.id, claimed_until.isoformat()),
+                    )
         return ran
 
     def run_forever(self, stop: threading.Event, every_s: float = 20.0) -> None:
-        """Tick until `stop` is set. Used by the long-running Rosie process."""
+        """Tick until `stop` is set. Used by the long-running Rosie process.
+
+        A failing tick (say the database is locked by another process for too long)
+        is logged and retried next tick, so reminders never stop for good.
+        """
         while not stop.is_set():
-            self.run_pending()
+            try:
+                self.run_pending()
+            except Exception:
+                log.exception("scheduler tick failed; trying again in %ss", every_s)
             stop.wait(every_s)

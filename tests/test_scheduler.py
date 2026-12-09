@@ -1,3 +1,4 @@
+import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -146,3 +147,61 @@ def test_run_forever_stops(sched):
     stop.set()
     thread.join(timeout=2)
     assert not thread.is_alive()
+
+
+def test_two_processes_run_a_due_job_once(tmp_path, clock):
+    """`rosie serve` and `rosie telegram` share one database: a job fires once, not twice."""
+    db = tmp_path / "scheduler.db"
+    first, second = Scheduler(db, "Asia/Kolkata", clock), Scheduler(db, "Asia/Kolkata", clock)
+    calls = []
+    first.on("reminder", lambda job: calls.append("first"))
+    second.on("reminder", lambda job: calls.append("second"))
+    once = first.add("reminder", at=ist(26, 9))
+    daily = first.add("reminder", "daily@09:00", at=ist(26, 9))
+
+    # Both read the same due jobs before either claims them (the race).
+    stale = second.jobs()
+    second.jobs = lambda: stale
+    assert {j.id for j in first.run_pending()} == {once.id, daily.id}
+    assert second.run_pending() == []
+    assert sorted(calls) == ["first", "first"]
+    assert [j.id for j in first.jobs()] == [daily.id]
+
+
+def test_one_off_survives_a_crash_mid_run(tmp_path, clock):
+    """If Rosie dies while a one-off job runs, the job runs again after the lease."""
+    db = tmp_path / "scheduler.db"
+    dying = Scheduler(db, "Asia/Kolkata", clock)
+
+    def killed(job):
+        raise SystemExit  # not an Exception: the process is going down
+
+    dying.on("reminder", killed)
+    job = dying.add("reminder", at=ist(26, 9))
+    with pytest.raises(SystemExit):
+        dying.run_pending()
+
+    restarted = Scheduler(db, "Asia/Kolkata", clock)
+    seen = []
+    restarted.on("reminder", lambda j: seen.append(j.id))
+    assert restarted.run_pending() == []  # still leased
+    clock.advance(minutes=6)
+    restarted.run_pending()
+    assert seen == [job.id]
+    assert restarted.jobs() == []
+
+
+def test_run_forever_survives_a_failing_tick(sched):
+    ticks = []
+
+    def flaky():
+        ticks.append(1)
+        if len(ticks) == 1:
+            raise sqlite3.OperationalError("database is locked")
+        stop.set()
+        return []
+
+    sched.run_pending = flaky
+    stop = threading.Event()
+    sched.run_forever(stop, 0.01)
+    assert len(ticks) == 2
