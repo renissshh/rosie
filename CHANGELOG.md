@@ -3,6 +3,24 @@
 One section per release tag. `python scripts/release.py check` refuses to tag a
 version that has no section here. Details for each release are in its walkthrough.
 
+## v1.2.1 (2026-12-09)
+
+Fixes from a fresh review of the Sprint 1 to 6 code ([PLAN.md](docs/PLAN.md), "Hardening 1").
+- Reminders: two Rosie processes (orb + Telegram) no longer fire every job twice; a
+  reminder is never lost when the notification fails; "21:30, weekdays" set on a
+  Saturday starts on Monday.
+- Safety: a link the model builds itself needs your yes (`web.new_link`), so a web page's
+  hidden instructions can't send your notes out ([HANDS.md](docs/HANDS.md)). Odd values in
+  `permissions.yaml` fail closed instead of crashing.
+- Secrets are masked in error tracebacks and in `tool_calls.jsonl`; Groq, Hugging Face and
+  GitHub keys are recognised.
+- Vault: Windows-special names (`a:b`, `CON`, trailing dots) are refused; the guard that
+  keeps rosie-vault apart from your own vault follows symlinks and junctions; per-note
+  locks so concurrent writes never lose a line.
+- Tasks: an impossible date typed in Obsidian no longer breaks every task feature;
+  completing ticks exactly one line; emoji in a title can't fake a due date.
+- Nightly review keeps "2.5 km" and "1,500" in one task.
+
 ## v1.2 "hands" (2026-12-08)
 
 - `web_search`: DuckDuckGo's plain-HTML results, no key, 10 a minute ([HANDS.md](docs/HANDS.md)).
