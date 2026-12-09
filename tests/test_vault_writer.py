@@ -4,7 +4,7 @@ import os
 
 import pytest
 
-from rosie.vault_writer import VaultPathError, VaultWriter
+from rosie.vault_writer import VaultPathError, VaultWriter, without_long_prefix
 
 
 @pytest.fixture
@@ -111,3 +111,21 @@ def test_forbidden_folder_is_refused_even_inside_root(setup):
 def test_names_close_to_reserved_are_fine(setup, ok):
     _, vault, _ = setup
     assert VaultWriter(vault).write(ok, "x").is_file()
+
+
+@pytest.mark.parametrize(
+    "raw, plain",
+    [
+        (
+            "\\\\?\\C:\\Rosie\\rosie-vault\\tasks\\tasks.md",
+            "C:\\Rosie\\rosie-vault\\tasks\\tasks.md",
+        ),
+        ("\\\\?\\UNC\\server\\share\\x.md", "\\\\?\\UNC\\server\\share\\x.md"),  # left alone
+        ("D:\\Rosie\\x.md", "D:\\Rosie\\x.md"),
+        ("/home/rosie/x.md", "/home/rosie/x.md"),
+    ],
+)
+def test_windows_long_path_prefix_is_dropped(raw, plain):
+    """Seen on the Windows CI runner: a note being replaced by another thread resolved
+    to '\\\\?\\C:\\...' and was refused as "outside rosie-vault"."""
+    assert without_long_prefix(raw) == plain

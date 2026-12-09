@@ -19,9 +19,11 @@ Uses SQLite's FTS5 full-text search, with a plain LIKE search as a fallback.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import secrets
 import sqlite3
+import threading
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,11 +72,22 @@ def _derived_id(topic: str, text: str) -> str:
     return hashlib.sha1(f"{topic}\n{text}".encode()).hexdigest()[:6]
 
 
+_INDEX_LOCKS: dict[str, threading.RLock] = {}
+_INDEX_GUARD = threading.Lock()
+
+
+def _index_lock(path: Path) -> threading.RLock:
+    """Rebuilding drops and recreates the tables; a search must not run in between."""
+    with _INDEX_GUARD:
+        return _INDEX_LOCKS.setdefault(os.path.normcase(str(path)), threading.RLock())
+
+
 class FactStore:
     def __init__(self, writer: VaultWriter, index_path: Path) -> None:
         self.writer = writer
         self.index_path = index_path
         self._fts: bool | None = None
+        self._lock = _index_lock(index_path)
 
     # ---- markdown --------------------------------------------------------
     def _rel(self, topic: str) -> str:
@@ -157,7 +170,7 @@ class FactStore:
     def reindex(self) -> int:
         """Rebuild the index from the markdown files. Returns the number of facts."""
         facts = self.all()
-        with closing(self._connect()) as db, db:
+        with self._lock, closing(self._connect()) as db, db:
             # One transaction for the whole rebuild: Python's sqlite3 would otherwise run
             # DROP/CREATE on their own, and a search in another thread could find no table.
             db.execute("BEGIN IMMEDIATE")
@@ -181,21 +194,32 @@ class FactStore:
         words = [w.lower() for w in _WORD.findall(query) if len(w) > 1]
         if not words:
             return []
-        if self._fts is None or not self.index_path.exists():
+        try:
+            return self._search(words, limit)
+        except sqlite3.OperationalError:
+            # Another Rosie process rebuilt the index mid-query: rebuild here, ask again.
             self.reindex()
-        with closing(self._connect()) as db:
-            if self._fts:
-                match = " OR ".join(f'"{w}"' for w in words)
-                rows = db.execute(
-                    "SELECT id, topic, text FROM facts_fts WHERE facts_fts MATCH ? "
-                    "ORDER BY rank LIMIT ?",
-                    (match, limit),
-                ).fetchall()
-            else:
-                rows = db.execute("SELECT id, topic, text FROM facts").fetchall()
-                scored = [(sum(w in f"{r[1]} {r[2]}".lower() for w in words), r) for r in rows]
-                rows = [r for s, r in sorted(scored, key=lambda x: -x[0]) if s][:limit]
+            return self._search(words, limit)
+
+    def _search(self, words: list[str], limit: int) -> list[Fact]:
+        with self._lock:
+            if self._fts is None or not self.index_path.exists():
+                self.reindex()
+            with closing(self._connect()) as db:
+                rows = self._query(db, words, limit)
         return [Fact(*row) for row in rows]
+
+    def _query(self, db: sqlite3.Connection, words: list[str], limit: int) -> list[tuple]:
+        if self._fts:
+            match = " OR ".join(f'"{w}"' for w in words)
+            return db.execute(
+                "SELECT id, topic, text FROM facts_fts WHERE facts_fts MATCH ? "
+                "ORDER BY rank LIMIT ?",
+                (match, limit),
+            ).fetchall()
+        rows = db.execute("SELECT id, topic, text FROM facts").fetchall()
+        scored = [(sum(w in f"{r[1]} {r[2]}".lower() for w in words), r) for r in rows]
+        return [r for s, r in sorted(scored, key=lambda x: -x[0]) if s][:limit]
 
 
 def register_memory_tools(registry: ToolRegistry, store: FactStore) -> None:

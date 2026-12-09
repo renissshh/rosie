@@ -49,9 +49,19 @@ _LOCKS_GUARD = threading.Lock()
 
 
 def _lock_for(path: Path) -> threading.RLock:
-    key = os.path.normcase(str(path))  # Windows: Tasks.md and tasks.md are one file
+    key = os.path.normcase(os.path.normpath(path))  # Windows: Tasks.md and tasks.md match
     with _LOCKS_GUARD:
         return _LOCKS.setdefault(key, threading.RLock())
+
+
+def without_long_prefix(path: str) -> str:
+    r"""'\\?\C:\x' -> 'C:\x'. Windows can return the long-path form while a file is
+    being replaced (by another thread, an antivirus or Obsidian); compared with the
+    vault root, it would look like a path outside the vault."""
+    prefix = "\\\\?\\"
+    if path.startswith(prefix) and not path[len(prefix) :].upper().startswith("UNC\\"):
+        return path[len(prefix) :]
+    return path
 
 
 class VaultPathError(ValueError):
@@ -60,7 +70,7 @@ class VaultPathError(ValueError):
 
 class VaultWriter:
     def __init__(self, root: Path, forbidden: Iterable[Path] = ()) -> None:
-        self.root = root.resolve()
+        self.root = Path(without_long_prefix(str(root.resolve())))
         self.forbidden = [p.resolve() for p in forbidden]
 
     def resolve(self, rel: str) -> Path:
@@ -71,7 +81,7 @@ class VaultWriter:
         for name in PurePosixPath(text).parts:
             if problem := windows_name_problem(name):
                 raise VaultPathError(f"'{rel}': {problem}")
-        target = (self.root / text).resolve()
+        target = Path(without_long_prefix(str((self.root / text).resolve())))
         if not target.is_relative_to(self.root) or target == self.root:
             raise VaultPathError(f"'{rel}' is outside rosie-vault")
         parts = target.relative_to(self.root).parts
@@ -87,9 +97,10 @@ class VaultWriter:
     @contextmanager
     def locked(self, rel: str) -> Iterator[Path]:
         """Hold this note's lock while you read it, change it and write it back."""
-        target = self.resolve(rel)
-        with _lock_for(target):
-            yield target
+        # Lock first, resolve second: resolving a file while another thread replaces it
+        # is exactly the moment Windows answers with an odd form of the path.
+        with _lock_for(self.root / rel.strip().replace("\\", "/")):
+            yield self.resolve(rel)
 
     def write(self, rel: str, text: str) -> Path:
         target = self.resolve(rel)
