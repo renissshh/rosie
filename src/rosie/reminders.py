@@ -7,6 +7,9 @@ Flow for every reminder that fires:
     skip check      -> write "- 21:30 skipped: ..." to today's daily note
 
 Saying done (`ack`) or snoozing at any point cancels the pending follow-up/skip.
+The next step is scheduled *before* notifying: if every channel fails (no network
+after the laptop wakes), the follow-up still retries and the skip still gets logged,
+so a reminder is never silently lost.
 So Rosie nudges once more, then stops nagging and just records it, which feeds the
 nightly review later. Recurring reminders keep their schedule either way.
 """
@@ -146,12 +149,12 @@ class Reminders:
 
     # ---- scheduler handlers ------------------------------------------------
     def _fire(self, job: Job) -> None:
-        self.notify("Rosie", job.payload["text"])
         self._chain(FOLLOW, job)
+        self.notify("Rosie", job.payload["text"])
 
     def _follow_up(self, job: Job) -> None:
-        self.notify("Rosie", f"Still pending: {job.payload['text']}")
         self._chain(SKIP, job)
+        self.notify("Rosie", f"Still pending: {job.payload['text']}")
 
     def _skip(self, job: Job) -> None:
         now = self.now()

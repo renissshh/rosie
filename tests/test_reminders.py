@@ -175,3 +175,27 @@ def test_chat_wiring_registers_reminder_tools(tmp_path):
         stop.set()
     assert {"set_reminder", "list_reminders", "snooze_reminder"} <= set(names)
     assert "set_reminder" not in build_registry(config).names()
+
+
+def test_failed_notification_still_follows_up_and_logs(tmp_path):
+    """Network down when it fires: the reminder is retried, then logged, never lost."""
+    clock = Clock()
+    sched = Scheduler(tmp_path / "s.db", now=clock)
+    vault = tmp_path / "rosie-vault"
+    attempts = []
+
+    def offline(title, text):
+        attempts.append(text)
+        raise RuntimeError("no channel could deliver")
+
+    rem = Reminders(sched, offline, VaultWriter(vault))
+    rem.remind("exam form", at(21, 0))
+    sched.run_pending()
+    assert [j.kind for j in sched.jobs()] == [FOLLOW]
+    clock.advance(15)
+    sched.run_pending()
+    clock.advance(15)
+    sched.run_pending()
+    assert attempts == ["exam form", "Still pending: exam form"]
+    assert "skipped: exam form" in (vault / "daily" / "2026-11-26.md").read_text("utf-8")
+    assert sched.jobs() == []
