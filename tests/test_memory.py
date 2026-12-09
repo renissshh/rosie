@@ -26,6 +26,15 @@ def note(store, topic):
 def test_slug():
     assert slug("Study Plan!") == "study-plan"
     assert slug("  ") == "general"
+    # README is the folder's help file; CON/NUL are Windows device names
+    assert slug("README") == "readme-topic"
+    assert slug("Con") == "con-topic"
+    assert slug("console") == "console"
+
+
+def test_fact_under_topic_readme_can_be_found_again(store):
+    fact = store.remember("the folder guide is separate", "README")
+    assert store.get(fact.id).text == "the folder guide is separate"
 
 
 def test_remember_writes_markdown_with_block_id(store):

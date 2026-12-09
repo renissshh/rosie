@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -106,3 +107,21 @@ def test_env_next_to_the_repo_is_found_from_anywhere(tmp_path, monkeypatch):
     monkeypatch.delenv("ROSIE_TEST_SECRET")
     assert load_env(None) == repo / "config" / "rosie.yaml"
     assert os.environ["ROSIE_TEST_SECRET"] == "from-repo"
+
+
+def test_overlap_through_a_symlink_is_refused(tmp_path):
+    """D:/Rosie/link -> D:/Notes: rosie-vault "outside" the user's vault on paper only."""
+    notes = tmp_path / "Notes"
+    notes.mkdir()
+    rosie = tmp_path / "Rosie"
+    rosie.mkdir()
+    try:
+        os.symlink(notes, rosie / "link", target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks need admin rights on this Windows runner")
+    env = {
+        "ROSIE_VAULT_DIR": str(rosie / "link" / "rosie-vault"),
+        "ROSIE_USER_VAULT_DIR": str(notes),
+    }
+    with pytest.raises(ValueError, match="separate"):
+        load_config(environ=env)

@@ -61,6 +61,17 @@ ESCAPES = [
     "tasks/script.py",
     "",
     ".",
+    # Windows-special names (decided on any OS, so Linux CI guards Windows users too)
+    "tasks.md:hidden.md",
+    "a.txt:x.md",
+    "CON.md",
+    "memory/nul.md",
+    "daily/Com1.md",
+    ".git./x.md",
+    ".GIT/config.md",
+    "tasks./x.md",
+    "daily /x.md",
+    " C:/x.md",
 ]
 
 
@@ -94,3 +105,9 @@ def test_forbidden_folder_is_refused_even_inside_root(setup):
     inner.mkdir()
     with pytest.raises(VaultPathError, match="read only"):
         VaultWriter(vault, forbidden=[inner]).write("mirror/x.md", "x")
+
+
+@pytest.mark.parametrize("ok", ["console.md", "daily/2026-12-09.md", "memory/con-topic.md"])
+def test_names_close_to_reserved_are_fine(setup, ok):
+    _, vault, _ = setup
+    assert VaultWriter(vault).write(ok, "x").is_file()

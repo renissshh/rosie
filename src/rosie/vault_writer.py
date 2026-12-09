@@ -3,7 +3,10 @@
 Every path goes through `VaultWriter.resolve`, which refuses:
 - absolute paths, drive letters (C:...) and UNC paths (\\\\server\\share)
 - anything that resolves outside the vault, including via `..` or a symlink
-- the vault's .git folder
+- the vault's .git folder (in any case: `.GIT` is the same folder on Windows)
+- names Windows treats specially: `a:b` (a hidden data stream), `CON`/`NUL`/`COM1`
+  (devices), and names ending in a dot or space (Windows silently drops those,
+  so `.git./x.md` would land in `.git`)
 - anything that isn't a markdown note
 - anything inside a forbidden folder (the user's own vault), as a second guard
   on top of the config check that keeps the two vaults apart
@@ -16,7 +19,23 @@ from __future__ import annotations
 import os
 import tempfile
 from collections.abc import Iterable
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+# Device names Windows reserves in every folder, with any extension ("con.md" too).
+RESERVED_NAMES = frozenset(
+    ["con", "prn", "aux", "nul"] + [f"{p}{n}" for p in ("com", "lpt") for n in range(1, 10)]
+)
+
+
+def windows_name_problem(name: str) -> str | None:
+    """Why this one path part is unsafe on Windows, or None if it is fine."""
+    if ":" in name:
+        return "':' is not allowed (on Windows it opens a hidden data stream)"
+    if name not in {".", ".."} and name != name.rstrip(". "):
+        return "a name can't end with a dot or a space"
+    if name.split(".")[0].strip().lower() in RESERVED_NAMES:
+        return f"'{name}' is a reserved device name on Windows"
+    return None
 
 
 class VaultPathError(ValueError):
@@ -30,14 +49,17 @@ class VaultWriter:
 
     def resolve(self, rel: str) -> Path:
         text = rel.strip().replace("\\", "/")
-        win = PureWindowsPath(rel)
+        win = PureWindowsPath(text)
         if not text or text.startswith("/") or win.drive or win.is_absolute():
             raise VaultPathError(f"'{rel}' must be a path inside rosie-vault")
+        for name in PurePosixPath(text).parts:
+            if problem := windows_name_problem(name):
+                raise VaultPathError(f"'{rel}': {problem}")
         target = (self.root / text).resolve()
         if not target.is_relative_to(self.root) or target == self.root:
             raise VaultPathError(f"'{rel}' is outside rosie-vault")
         parts = target.relative_to(self.root).parts
-        if parts and parts[0] == ".git":
+        if parts and parts[0].lower() == ".git":
             raise VaultPathError("rosie-vault's .git folder is off limits")
         if target.suffix.lower() != ".md":
             raise VaultPathError(f"'{rel}' is not a markdown note")

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rosie.tools import Tool, ToolError, ToolRegistry
-from rosie.vault_writer import VaultWriter
+from rosie.vault_writer import RESERVED_NAMES, VaultWriter
 
 MEMORY_DIR = "memory"
 _FACT_LINE = re.compile(r"^- (?P<text>.+?)(?: \^(?P<id>[0-9a-f]{6}))?\s*$")
@@ -50,8 +50,13 @@ class Fact:
 
 
 def slug(topic: str) -> str:
-    """'Study Plan!' -> 'study-plan'; empty -> 'general'."""
-    return _TOPIC.sub("-", topic.strip().lower()).strip("-") or "general"
+    """'Study Plan!' -> 'study-plan'; empty -> 'general'.
+
+    'README' is the folder's own help file and 'con'/'nul'/... are Windows device
+    names, so those topics get a '-topic' suffix instead of an unusable file.
+    """
+    name = _TOPIC.sub("-", topic.strip().lower()).strip("-") or "general"
+    return f"{name}-topic" if name == "readme" or name in RESERVED_NAMES else name
 
 
 def _clean(text: str) -> str:

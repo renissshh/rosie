@@ -180,7 +180,9 @@ class RosieConfig(BaseModel):
 
 
 def _same_or_nested(a: Path, b: Path) -> bool:
-    a, b = Path(os.path.abspath(a)), Path(os.path.abspath(b))
+    """True if one folder is, or is inside, the other, after following symlinks and
+    junctions (a link inside D:\\Rosie pointing into the user's vault is caught)."""
+    a, b = Path(os.path.abspath(a)).resolve(), Path(os.path.abspath(b)).resolve()
     return a == b or a.is_relative_to(b) or b.is_relative_to(a)
 
 
