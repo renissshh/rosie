@@ -44,6 +44,9 @@ class Tool:
         default_factory=lambda: {"type": "object", "properties": {}, "required": []}
     )
     action: str | None = None  # key in config/permissions.yaml
+    # Argument holding a link to fetch. A link that isn't already in the conversation
+    # was made up by the model and is gated as "web.new_link" (see rosie.agent).
+    link_arg: str | None = None
 
     def schema(self) -> dict[str, Any]:
         """The OpenAI-format function schema sent to the LLM."""
@@ -94,6 +97,7 @@ class ToolRegistry:
         tier: Tier = "read",
         parameters: dict[str, Any] | None = None,
         action: str | None = None,
+        link_arg: str | None = None,
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
         """Decorator form: @registry.tool("get_time", "Current local time")."""
 
@@ -101,7 +105,9 @@ class ToolRegistry:
             kwargs: dict[str, Any] = {}
             if parameters is not None:
                 kwargs["parameters"] = parameters
-            self.register(Tool(name, description, fn, tier, action=action, **kwargs))
+            self.register(
+                Tool(name, description, fn, tier, action=action, link_arg=link_arg, **kwargs)
+            )
             return fn
 
         return decorate

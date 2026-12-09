@@ -406,6 +406,7 @@ def register_web_tools(
         "Cite the link you read.",
         tier="read",
         action="web.search",
+        link_arg="url",
         parameters={
             "type": "object",
             "properties": {"url": {"type": "string", "description": "An http(s) link"}},

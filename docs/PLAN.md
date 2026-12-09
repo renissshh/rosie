@@ -114,4 +114,5 @@ Sprint 1 to 6 code (never reviewed before) found these. Each is fixed with a tes
 - [x] Vault overlap guard follows symlinks/junctions; vault paths refuse Windows stream names (`a:b`), reserved names (`CON`), trailing dots and spaces
 - [x] Repeating reminders: the first run matches the repeat days; no double run when clocks go back (DST zones)
 - [x] Nightly review: "2.5 km" and "1,500" are not split into separate tasks
+- [x] Prompt-injected pages can't make Rosie send your notes out: a link she builds herself needs a yes (`web.new_link`)
 - [ ] Merge, tag v1.2.1, CHANGELOG
