@@ -199,3 +199,14 @@ def test_failed_notification_still_follows_up_and_logs(tmp_path):
     assert attempts == ["exam form", "Still pending: exam form"]
     assert "skipped: exam form" in (vault / "daily" / "2026-11-26.md").read_text("utf-8")
     assert sched.jobs() == []
+
+
+def test_first_run_of_a_repeat_matches_its_days(env):
+    rem, sched, clock, sent, vault = env
+    saturday = datetime(2026, 11, 28, 21, 30, tzinfo=IST)
+    job = rem.remind("revise", saturday, "weekdays")
+    assert job.next_run.astimezone(IST) == datetime(2026, 11, 30, 21, 30, tzinfo=IST)  # Monday
+    same_day = rem.remind("gym", saturday, "weekends")
+    assert same_day.next_run.astimezone(IST) == saturday
+    odd_seconds = rem.remind("water", at(21, 20).replace(second=42), "daily")
+    assert odd_seconds.next_run.astimezone(IST) == at(21, 20)

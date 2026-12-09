@@ -22,7 +22,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from rosie.scheduler import DAYS, Job, Scheduler
+from rosie.scheduler import DAYS, Job, Scheduler, next_after
 from rosie.tools import Tool, ToolError, ToolRegistry
 from rosie.vault_writer import VaultWriter
 
@@ -115,7 +115,13 @@ class Reminders:
         text = " ".join(text.split())
         if not text:
             raise ReminderError("what should I remind you about?")
-        return self.scheduler.add(REMINDER, repeat_rule(repeat, at), at, {"text": text})
+        rule = repeat_rule(repeat, at)
+        if rule != "once":
+            # The first run must match the repeat too: "21:30 on weekdays", set on a
+            # Saturday, starts on Monday, not tonight.
+            start = at.replace(second=0, microsecond=0) - timedelta(seconds=1)
+            at = next_after(rule, start, self.zone) or at
+        return self.scheduler.add(REMINDER, rule, at, {"text": text})
 
     def upcoming(self) -> list[Job]:
         return [j for j in self.scheduler.jobs() if j.kind == REMINDER]

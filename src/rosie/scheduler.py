@@ -107,7 +107,9 @@ def next_after(rule: str, after: datetime, zone: ZoneInfo) -> datetime | None:
     for offset in range(8):
         day = local.date() + timedelta(days=offset)
         candidate = datetime.combine(day, at, tzinfo=zone)
-        if day.weekday() in days and candidate > local:
+        # Compare in UTC: two times in the same zone compare by wall clock in Python,
+        # which picks a time already past when clocks go back (DST zones).
+        if day.weekday() in days and candidate.astimezone(UTC) > after.astimezone(UTC):
             return candidate.astimezone(UTC)
     raise ScheduleError(f"no next time for '{rule}'")  # pragma: no cover
 

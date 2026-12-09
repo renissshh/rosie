@@ -205,3 +205,14 @@ def test_run_forever_survives_a_failing_tick(sched):
     stop = threading.Event()
     sched.run_forever(stop, 0.01)
     assert len(ticks) == 2
+
+
+def test_next_run_is_never_in_the_past_when_clocks_go_back():
+    """New York, 1 Nov 2026: 01:00-02:00 happens twice. From 01:10 in the second pass
+    (EST), 01:30 today already happened (EDT), so the next run is tomorrow."""
+    ny = ZoneInfo("America/New_York")
+    second_pass = datetime(2026, 11, 1, 6, 10, tzinfo=UTC)  # 01:10 EST
+    assert second_pass.astimezone(ny).hour == 1
+    following = next_after("daily@01:30", second_pass, ny)
+    assert following > second_pass
+    assert following.astimezone(ny) == datetime(2026, 11, 2, 1, 30, tzinfo=ny)
