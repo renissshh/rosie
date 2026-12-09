@@ -128,3 +128,18 @@ def test_llm_cannot_bypass_the_deny_list_through_the_agent(policy):
     assert ran == []
     assert [s.status for s in result.steps] == ["refused"] * 3
     assert result.stopped == "step_cap"
+
+
+def test_odd_values_fail_closed_instead_of_crashing(tmp_path):
+    path = tmp_path / "p.yaml"
+    path.write_text(
+        "actions:\n  payments: [deny]\n  email.send: {a: 1}\n  web.search: true\n"
+        "  files.delete: ' Deny '\n  tasks.manage: allow\n",
+        encoding="utf-8",
+    )
+    policy = PermissionPolicy.load(path)
+    assert policy.decide("payments") == "ask"
+    assert policy.decide("email.send") == "ask"
+    assert policy.decide("web.search") == "ask"  # YAML `true` is not "allow"
+    assert policy.decide("files.delete") == "deny"  # case and spaces forgiven
+    assert policy.decide("tasks.manage") == "allow"

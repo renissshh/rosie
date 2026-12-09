@@ -63,8 +63,10 @@ class PermissionPolicy:
             return cls()
         actions: dict[str, Decision] = {}
         for name, value in raw.items():
-            if value in _RANK:
-                actions[str(name)] = value
+            # Only a string can be a decision; a list or map (`payments: [deny]`) used to
+            # crash here with "unhashable type" instead of failing closed.
+            if isinstance(value, str) and value.strip().lower() in _RANK:
+                actions[str(name)] = value.strip().lower()  # type: ignore[assignment]
             else:
                 log.error("permissions: %s has unknown value %r; treating as ask", name, value)
                 actions[str(name)] = "ask"

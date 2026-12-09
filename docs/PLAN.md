@@ -110,7 +110,7 @@ Sprint 1 to 6 code (never reviewed before) found these. Each is fixed with a tes
 - [x] Reminders: a failed notification never loses the reminder (follow-up is set first)
 - [x] Tasks: one bad date in the file can't break every task feature; markers typed in a title can't fake a due date or priority; completing ticks exactly one task
 - [x] Secrets: masked in exception tracebacks and in `tool_calls.jsonl`; Groq (`gsk_`) and Hugging Face (`hf_`) keys
-- [ ] `permissions.yaml` with a list or map value fails closed instead of crashing
+- [x] `permissions.yaml` with a list or map value fails closed instead of crashing
 - [ ] Vault overlap guard follows symlinks/junctions; vault paths refuse Windows stream names (`a:b`), reserved names (`CON`), trailing dots and spaces
 - [ ] Repeating reminders: the first run matches the repeat days; no double run when clocks go back (DST zones)
 - [ ] Nightly review: "2.5 km" and "1,500" are not split into separate tasks
